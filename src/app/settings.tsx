@@ -1,14 +1,58 @@
-import { Button, FieldGroup, Host, Picker, Row, Spacer, Text, TextInput } from "@expo/ui";
+import {
+  Button,
+  FieldGroup,
+  Host,
+  Picker,
+  RNHostView,
+  Row,
+  Slider,
+  Spacer,
+  Switch,
+  Text,
+  TextInput,
+} from "@expo/ui";
+import * as DocumentPicker from "expo-document-picker";
+import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
+import * as Device from "expo-device";
 import { Color, router, Stack } from "expo-router";
 import { useRef, useState } from "react";
-import { Alert } from "react-native";
+import { Alert, Platform } from "react-native";
 
+import { SyncProgressBar } from "@/components/sync-progress";
+import {
+  TIMER_ALERT_LABELS,
+  TUNER_KEY_INSTRUMENTS,
+  TUNER_KEY_MENU,
+} from "@/components/tool-panels";
+import { BUILT_IN_SOUNDS } from "@/lib/storage";
+import { MAX_SOUND_SECONDS, useTools } from "@/lib/tools-context";
 import { useLibrary } from "@/lib/library-context";
-import type { ThumbnailSize } from "@/lib/storage";
+import type {
+  AnimationSpeed,
+  FrameRate,
+  KeepAwake,
+  MetronomeControl,
+  PageFit,
+  PageLayout,
+  ReaderMode,
+  ThemeSetting,
+  ThumbnailSize,
+  TimerAlert,
+  SettingsSectionId,
+  TunerKey,
+} from "@/lib/storage";
+import { retryLargeFiles } from "@/lib/sync";
 import { useSync } from "@/lib/sync-context";
 
 const SECONDARY = { fontSize: 13, color: Color.ios.secondaryLabel };
+
+/** "iPad", "iPhone", or a general name on other platforms. */
+function deviceKind() {
+  if (Platform.OS === "ios") return Platform.isPad ? "iPad" : "iPhone";
+  if (Platform.OS === "web") return "Web";
+  return Device.deviceType === Device.DeviceType.TABLET ? "Tablet" : "Phone";
+}
 
 export default function SettingsScreen() {
   const library = useLibrary();
@@ -17,45 +61,717 @@ export default function SettingsScreen() {
     <>
       <Host style={{ flex: 1 }}>
         <FieldGroup>
-          <FieldGroup.Section title="Library">
-            <Row alignment="center">
-              <Text>Thumbnail Size</Text>
-              <Spacer />
-              <Picker
-                selectedValue={library.settings.thumbnailSize}
-                onValueChange={(value: ThumbnailSize) => library.updateSettings({ thumbnailSize: value })}
-                appearance="menu"
-                accessibilityLabel="Thumbnail size"
-              >
-                <Picker.Item label="Small" value="small" />
-                <Picker.Item label="Medium" value="medium" />
-                <Picker.Item label="Large" value="large" />
-              </Picker>
-            </Row>
-          </FieldGroup.Section>
-
-          <SyncSection />
-
-          <FieldGroup.Section title="About">
-            <Row>
-              <Text>Version</Text>
-              <Spacer />
-              <Text textStyle={{ color: Color.ios.secondaryLabel }}>{Constants.expoConfig?.version ?? "1.0.0"}</Text>
-            </Row>
-            <Row>
-              <Text>Scores</Text>
-              <Spacer />
-              <Text textStyle={{ color: Color.ios.secondaryLabel }}>{String(library.scores.length)}</Text>
-            </Row>
-          </FieldGroup.Section>
+          {library.settings.settingsOrder.map((id) => {
+            const Section = SECTIONS[id];
+            return <Section key={id} />;
+          })}
         </FieldGroup>
       </Host>
+      <Stack.Toolbar placement="left">
+        <Stack.Toolbar.Button
+          icon="arrow.up.arrow.down"
+          onPress={() => router.push("/arrange-settings")}
+          accessibilityLabel="Reorder settings sections"
+        >
+          Reorder
+        </Stack.Toolbar.Button>
+      </Stack.Toolbar>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button variant="done" onPress={() => router.back()}>
           Done
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
     </>
+  );
+}
+
+function LibrarySection() {
+  const library = useLibrary();
+  return (
+    <FieldGroup.Section title="Library">
+      <Row alignment="center">
+        <Text>Thumbnail Size</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.thumbnailSize}
+          onValueChange={(value: ThumbnailSize) =>
+            library.updateSettings({ thumbnailSize: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Thumbnail size"
+        >
+          <Picker.Item label="Small" value="small" />
+          <Picker.Item label="Medium" value="medium" />
+          <Picker.Item label="Large" value="large" />
+        </Picker>
+      </Row>
+      <Button
+        label="Rename Scores…"
+        onPress={() => router.push("/choose-scores-to-name")}
+      />
+      <Text textStyle={SECONDARY}>
+        Choose scores and get the same naming choices you get when adding
+        them: a name found in the score, or your own.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function AboutSection() {
+  const library = useLibrary();
+  return (
+    <FieldGroup.Section title="About">
+      <Row>
+        <Text>Version</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {`${Constants.expoConfig?.version ?? "1.0.0"} (${deviceKind()})`}
+        </Text>
+      </Row>
+      <Row>
+        <Text>Device</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {Device.modelName ?? deviceKind()}
+        </Text>
+      </Row>
+      <Row>
+        <Text>Scores</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {String(library.scores.length)}
+        </Text>
+      </Row>
+    </FieldGroup.Section>
+  );
+}
+
+function ReadingSection() {
+  const library = useLibrary();
+  const {
+    readerMode,
+    pageFit,
+    pageLayout,
+    darkPages,
+    halfPageTurns,
+    halfPageSwapSwipes,
+  } =
+    library.settings;
+  const halfAvailable = readerMode === "paged" && pageFit === "page";
+  const paged = readerMode === "paged";
+
+  return (
+    <FieldGroup.Section title="Reading">
+      <Row alignment="center">
+        <Text>Page Turning</Text>
+        <Spacer />
+        <Picker
+          selectedValue={readerMode}
+          onValueChange={(value: ReaderMode) =>
+            library.updateSettings({ readerMode: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Page turning"
+        >
+          <Picker.Item label="Page by Page" value="paged" />
+          <Picker.Item label="Continuous Scroll" value="scroll" />
+        </Picker>
+      </Row>
+      {paged ? (
+        <Row alignment="center">
+          <Text>Page Size</Text>
+          <Spacer />
+          <Picker
+            selectedValue={pageFit}
+            onValueChange={(value: PageFit) =>
+              library.updateSettings({ pageFit: value })
+            }
+            appearance="menu"
+            accessibilityLabel="Page size"
+          >
+            <Picker.Item label="Fit Whole Page" value="page" />
+            <Picker.Item label="Fit Width" value="width" />
+          </Picker>
+        </Row>
+      ) : null}
+      {paged ? (
+        <Row alignment="center">
+          <Text>Two Pages Side by Side</Text>
+          <Spacer />
+          <Picker
+            selectedValue={pageLayout}
+            onValueChange={(value: PageLayout) =>
+              library.updateSettings({ pageLayout: value })
+            }
+            appearance="menu"
+            accessibilityLabel="Two pages side by side"
+          >
+            <Picker.Item label="Automatic" value="auto" />
+            <Picker.Item label="In Landscape" value="double" />
+            <Picker.Item label="Never" value="single" />
+          </Picker>
+        </Row>
+      ) : null}
+      {halfAvailable ? (
+        <Switch
+          label="Half-Page Turns"
+          value={halfPageTurns}
+          onValueChange={(value) =>
+            library.updateSettings({ halfPageTurns: value })
+          }
+        />
+      ) : null}
+      {halfAvailable && halfPageTurns ? (
+        <>
+          <Switch
+            label="Swipe Right to Go Forward"
+            value={halfPageSwapSwipes}
+            onValueChange={(value) =>
+              library.updateSettings({ halfPageSwapSwipes: value })
+            }
+          />
+          <Text textStyle={SECONDARY}>
+            {"Half-page turns: tapping the right side turns half a page — the top half of the screen shows the top of the next page while the bottom half still shows the end of this one (a blue line marks where they meet), so you can read ahead without a sudden jump. Tap again to show the next page whole. Tapping the left side steps back the same way. Swipes always turn whole pages. " +
+              (halfPageSwapSwipes
+                ? "With Swipe Right to Go Forward on, swipe right to go one full page forward and swipe left to go one full page back (the left and right swipe shortcuts swap places). Turn it off to swipe the usual way: left for forward, right for back."
+                : "Swipes work the usual way: swipe left to go one full page forward and right to go back (or whatever you set in Shortcuts). Turn on Swipe Right to Go Forward to reverse them.") +
+              " Works with one page at a time; when two pages are shown side by side, or when zoomed in, pages turn normally."}
+          </Text>
+        </>
+      ) : null}
+      <Row alignment="center">
+        <Text>Keep Screen On</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.keepAwake}
+          onValueChange={(value: KeepAwake) =>
+            library.updateSettings({ keepAwake: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Keep screen on"
+        >
+          <Picker.Item label="While Reading" value="reading" />
+          <Picker.Item label="Always" value="always" />
+          <Picker.Item label="Never" value="never" />
+        </Picker>
+      </Row>
+      <Switch
+        label="Remember Last Page"
+        value={library.settings.rememberPage}
+        onValueChange={(value) =>
+          library.updateSettings({ rememberPage: value })
+        }
+      />
+      <Text textStyle={SECONDARY}>
+        {library.settings.rememberPage
+          ? "Scores open at the page you were on when you went back to the library (or to another score), on every device you sign in on."
+          : "Scores always open at the first page."}
+      </Text>
+      <Switch
+        label="Dark Pages"
+        value={darkPages}
+        onValueChange={(value) => library.updateSettings({ darkPages: value })}
+      />
+      <Text textStyle={SECONDARY}>
+        {paged
+          ? pageFit === "width"
+            ? "Pages fill the screen width. Scroll down to see the rest of a page, then tap or swipe to turn."
+            : "Each page fits on screen. Tap the sides or swipe to turn. Automatic shows two pages on large screens in landscape."
+          : "Scroll up and down through the whole score. Tapping the sides scrolls by a screen, so a page-turn pedal still works."}
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function AppearanceSection() {
+  const library = useLibrary();
+  return (
+    <FieldGroup.Section title="Appearance">
+      <Row alignment="center">
+        <Text>Theme</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.theme}
+          onValueChange={(value: ThemeSetting) =>
+            library.updateSettings({ theme: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Theme"
+        >
+          <Picker.Item label="Match System" value="system" />
+          <Picker.Item label="Light" value="light" />
+          <Picker.Item label="Dark" value="dark" />
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        Match System follows your iPhone or iPad’s Light or Dark setting. For
+        light music on a dark page while reading, use Dark Pages below.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function AnimationSection() {
+  const library = useLibrary();
+  const { animations, animationSpeed, frameRate } = library.settings;
+  return (
+    <FieldGroup.Section title="Animations">
+      <Switch
+        label="Animations"
+        value={animations}
+        onValueChange={(value) => library.updateSettings({ animations: value })}
+      />
+      {animations ? (
+        <Row alignment="center">
+          <Text>Speed</Text>
+          <Spacer />
+          <Picker
+            selectedValue={animationSpeed}
+            onValueChange={(value: AnimationSpeed) =>
+              library.updateSettings({ animationSpeed: value })
+            }
+            appearance="menu"
+            accessibilityLabel="Animation speed"
+          >
+            <Picker.Item label="Slow" value="slow" />
+            <Picker.Item label="Normal" value="normal" />
+            <Picker.Item label="Fast" value="fast" />
+          </Picker>
+        </Row>
+      ) : null}
+      {animations ? (
+        <Row alignment="center">
+          <Text>Frame Rate</Text>
+          <Spacer />
+          <Picker
+            selectedValue={frameRate}
+            onValueChange={(value: FrameRate) =>
+              library.updateSettings({ frameRate: value })
+            }
+            appearance="menu"
+            accessibilityLabel="Frame rate"
+          >
+            <Picker.Item label="Auto" value="auto" />
+            <Picker.Item label="Maximum" value="max" />
+            <Picker.Item label="60 fps" value="60" />
+            <Picker.Item label="30 fps" value="30" />
+          </Picker>
+        </Row>
+      ) : null}
+      <Text textStyle={SECONDARY}>
+        {animations
+          ? "Pages slide when they turn (half-page turns fade), and scores slide up when opened and down when closed. " +
+            (frameRate === "auto"
+              ? "Auto: full speed (up to 120 fps on ProMotion screens) while pages turn or scroll and while you use the menus; while you look at a still page nothing is redrawn, so the screen drops to its lowest refresh rate to save battery. "
+              : frameRate === "max"
+                ? "Maximum: as smooth as your screen allows (up to 120 fps on ProMotion screens). "
+                : `Page turns and scrolling are capped at ${frameRate} fps to save battery. `) +
+            "Frame rate applies inside a score; opening and closing scores always use the system’s own animation."
+          : "Pages turn and scores open instantly, with no motion."}
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+/** The address of the upload page on the development server this app was loaded from. */
+/** The upload page on EAS Hosting: works from any computer, any time. */
+const UPLOAD_URL = "https://mlg-miles-stickersmash.expo.app/upload";
+
+function ComputerSection() {
+  const url = UPLOAD_URL;
+  const [copied, setCopied] = useState(false);
+  return (
+    <FieldGroup.Section title="Add Scores from a Computer">
+      <Text textStyle={SECONDARY}>
+        {"From a Windows PC or Mac:\n" +
+          "1. Make sure you’re signed in under Sync (above).\n" +
+          "2. On the computer, open the upload page in any web browser — the link below (tap Copy Link, then send it to the computer by email, message or a note, or just type it in):"}
+      </Text>
+      <Text textStyle={{ fontSize: 15, color: Color.ios.link }}>{url}</Text>
+      <Button
+        label={copied ? "Copied ✓" : "Copy Link"}
+        onPress={async () => {
+          await Clipboard.setStringAsync(url);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        }}
+      />
+      <Text textStyle={SECONDARY}>
+        {"3. Sign in on that page with the same email and password, then drag your PDFs onto it (or click to choose them).\n" +
+          "4. Back here, open the app or tap Sync Now — the new scores download to this device.\n\n" +
+          "The link always works, from any computer, and never changes. New scores appear on your devices within about 30 seconds.\n\n" +
+          "Without the upload page: save the PDFs to iCloud Drive, OneDrive, Google Drive or Dropbox on the computer, then tap + in the Library and pick them in the Files app. On a Mac you can also AirDrop them to this device and save them to Files first."}
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function ShortcutsSection() {
+  return (
+    <FieldGroup.Section title="Shortcuts">
+      <Button
+        label="Change Shortcuts…"
+        onPress={() => router.push("/shortcuts")}
+      />
+      <Text textStyle={SECONDARY}>
+        Choose what taps (left, middle, right), double and triple taps,
+        two-finger taps and swipes do while reading: turn pages, show the
+        buttons, go back, mark up, zoom, or open the metronome, tuner or timer.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function MetronomeSection() {
+  const library = useLibrary();
+  const { metronomeControl, tempoMarkings } = library.settings;
+  return (
+    <FieldGroup.Section title="Metronome">
+      <Row alignment="center">
+        <Text>Tempo Control</Text>
+        <Spacer />
+        <Picker
+          selectedValue={metronomeControl}
+          onValueChange={(value: MetronomeControl) =>
+            library.updateSettings({ metronomeControl: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Tempo control"
+        >
+          <Picker.Item label="Dial" value="dial" />
+          <Picker.Item label="Slider" value="slider" />
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        {(metronomeControl === "dial"
+          ? "Turn the dial to choose a tempo. It stops only at the standard metronome markings (40, 42, 44 … 200, 208), and shows the tempo marking in its middle."
+          : "Drag the slider for any whole BPM from 0 to 500. The tempo marking shows below it.") +
+          " Either way, tap the number to type an exact tempo from 0 to 500, decimals included (like 92.5)."}
+      </Text>
+      <Button
+        label={`Edit Tempo Markings (${tempoMarkings.length})…`}
+        onPress={() => router.push("/tempo-markings")}
+      />
+      <Row alignment="center">
+        <Text>{`Volume ${Math.round(library.settings.metronomeVolume * 100)}%`}</Text>
+        <Spacer />
+        <Slider
+          value={library.settings.metronomeVolume}
+          min={0}
+          max={1}
+          onValueChange={(value) =>
+            library.updateSettings({ metronomeVolume: Math.round(value * 100) / 100 })
+          }
+        />
+      </Row>
+      <MetronomeSounds />
+    </FieldGroup.Section>
+  );
+}
+
+/** Choose the click sound, and add or remove the user's own sounds. */
+function MetronomeSounds() {
+  const library = useLibrary();
+  const tools = useTools();
+  const { metronomeSound, customSounds } = library.settings;
+  const [busy, setBusy] = useState(false);
+
+  const addSound = async () => {
+    const picked = await DocumentPicker.getDocumentAsync({
+      type: "audio/*",
+      copyToCacheDirectory: true,
+    });
+    if (picked.canceled || !picked.assets[0]) return;
+    const asset = picked.assets[0];
+    setBusy(true);
+    try {
+      const { sound, trimmed, originalSeconds } = await tools.importSound(
+        asset.uri,
+        asset.name,
+      );
+      library.updateSettings({ metronomeSound: `custom:${sound.id}` });
+      tools.previewSound(`custom:${sound.id}`);
+      Alert.alert(
+        "Sound added",
+        (trimmed
+          ? `“${sound.name}” was ${originalSeconds.toFixed(1)} seconds long, so only the first ${MAX_SOUND_SECONDS} seconds (from where the sound starts) are kept. `
+          : `“${sound.name}” is ready. `) +
+          "It’s now the metronome sound. Sounds you add stay on this device.",
+      );
+    } catch (error) {
+      Alert.alert(
+        "Couldn’t use that file",
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Row alignment="center">
+        <Text>Sound</Text>
+        <Spacer />
+        <Picker
+          selectedValue={metronomeSound}
+          onValueChange={(value: string) => {
+            library.updateSettings({ metronomeSound: value });
+            tools.previewSound(value);
+          }}
+          appearance="menu"
+          accessibilityLabel="Metronome sound"
+        >
+          {[
+            ...BUILT_IN_SOUNDS.map((b) => ({ value: b.id, label: b.label })),
+            ...customSounds.map((c) => ({
+              value: `custom:${c.id}`,
+              label: c.name,
+            })),
+          ].map((item) => (
+            <Picker.Item key={item.value} label={item.label} value={item.value} />
+          ))}
+        </Picker>
+      </Row>
+      <Button
+        label="Play Sound"
+        variant="text"
+        onPress={() => tools.previewSound(metronomeSound)}
+      />
+      {customSounds.map((sound) => (
+        <Row key={sound.id} alignment="center">
+          <Text>{`${sound.name} (${sound.seconds.toFixed(2)} s)`}</Text>
+          <Spacer />
+          <Button
+            label="Play"
+            variant="text"
+            onPress={() => tools.previewSound(`custom:${sound.id}`)}
+          />
+          <Button
+            label="Delete"
+            variant="text"
+            onPress={() =>
+              Alert.alert(`Delete “${sound.name}”?`, undefined, [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () => tools.removeSound(sound.id),
+                },
+              ])
+            }
+          />
+        </Row>
+      ))}
+      <Button
+        label={busy ? "Adding Sound…" : "Add Your Own Sound…"}
+        disabled={busy}
+        onPress={addSound}
+      />
+      <Text textStyle={SECONDARY}>
+        {`Choose an audio file (MP3, M4A, WAV, AIFF and others) from the Files app. It’s converted automatically, silence at the start is cut, and anything longer than ${MAX_SOUND_SECONDS} seconds is trimmed so it works as a click. The first beat of a bar plays it slightly higher. Sounds you add stay on this device; on other devices the metronome uses Click instead.`}
+      </Text>
+    </>
+  );
+}
+
+const WINDOW_NAMES = {
+  metronome: "Metronome",
+  tuner: "Tuner",
+  drone: "Drone",
+  timer: "Timer",
+} as const;
+
+function WindowsSection() {
+  const library = useLibrary();
+  const { windowOpacity } = library.settings;
+  return (
+    <FieldGroup.Section title="Tool Windows">
+      {(Object.keys(WINDOW_NAMES) as (keyof typeof WINDOW_NAMES)[]).map(
+        (tool) => (
+          <Row key={tool} alignment="center">
+            <Text>{`${WINDOW_NAMES[tool]} ${Math.round(windowOpacity[tool] * 100)}%`}</Text>
+            <Spacer />
+            <Slider
+              value={windowOpacity[tool]}
+              min={0.3}
+              max={1}
+              onValueChange={(value) =>
+                library.updateSettings({
+                  windowOpacity: {
+                    ...windowOpacity,
+                    [tool]: Math.round(value * 100) / 100,
+                  },
+                })
+              }
+            />
+          </Row>
+        ),
+      )}
+      <Text textStyle={SECONDARY}>
+        How solid each tool window’s background is over the score. Lower lets
+        more of the music show through; the controls stay fully visible.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function TunerSection() {
+  const library = useLibrary();
+  const { tunerKey, tunerA4 } = library.settings;
+  return (
+    <FieldGroup.Section title="Tuner">
+      <Row alignment="center">
+        <Text>Key</Text>
+        <Spacer />
+        <Picker
+          selectedValue={tunerKey}
+          onValueChange={(value: TunerKey) =>
+            library.updateSettings({ tunerKey: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Key the tuner shows notes in"
+        >
+          {(Object.keys(TUNER_KEY_MENU) as TunerKey[]).map((key) => (
+            <Picker.Item key={key} label={TUNER_KEY_MENU[key]} value={key} />
+          ))}
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        {TUNER_KEY_INSTRUMENTS[tunerKey]}
+      </Text>
+      <Row alignment="center">
+        <Text>A4 Tuning</Text>
+        <Spacer />
+        <Picker
+          selectedValue={tunerA4}
+          onValueChange={(value: number) =>
+            library.updateSettings({ tunerA4: value === 442 ? 442 : 440 })
+          }
+          appearance="menu"
+          accessibilityLabel="Frequency of A4"
+        >
+          <Picker.Item label="440 Hz" value={440} />
+          <Picker.Item label="442 Hz" value={442} />
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        The tuner shows notes as written for your instrument’s key. It uses the
+        microphone only while open.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function TimerSection() {
+  const library = useLibrary();
+  return (
+    <FieldGroup.Section title="Timer">
+      <Row alignment="center">
+        <Text>When Time Is Up</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.timerAlert}
+          onValueChange={(value: TimerAlert) =>
+            library.updateSettings({ timerAlert: value })
+          }
+          appearance="menu"
+          accessibilityLabel="When the timer is done"
+        >
+          {(Object.keys(TIMER_ALERT_LABELS) as TimerAlert[]).map((key) => (
+            <Picker.Item key={key} label={TIMER_ALERT_LABELS[key]} value={key} />
+          ))}
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        Flash the Screen shows a flashing “Time’s Up” over the app. Play a Sound
+        rings an alarm (even with the silent switch on) until you tap Stop.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+const GOAL_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+
+function goalLabel(minutes: number) {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+
+function PracticeLogSection() {
+  const library = useLibrary();
+  const goal = library.settings.practiceGoalMinutes;
+  const options = GOAL_MINUTES.includes(goal) ? GOAL_MINUTES : [...GOAL_MINUTES, goal].sort((a, b) => a - b);
+  return (
+    <FieldGroup.Section title="Practice Log">
+      <Row alignment="center">
+        <Text>Daily Goal</Text>
+        <Spacer />
+        <Picker
+          selectedValue={goal}
+          onValueChange={(value: number) =>
+            library.updateSettings({ practiceGoalMinutes: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Daily practice goal"
+        >
+          {options.map((minutes) => (
+            <Picker.Item key={minutes} label={goalLabel(minutes)} value={minutes} />
+          ))}
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        Days turn red after any practice, shift toward green as you get closer,
+        and turn bright green once you reach the goal.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function PencilSection() {
+  const library = useLibrary();
+  const { pencilStartsMarkup, pencilDetected } = library.settings;
+  return (
+    <FieldGroup.Section title="Apple Pencil">
+      <Row>
+        <Text>Apple Pencil</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {pencilDetected ? "Detected" : "Not used yet"}
+        </Text>
+      </Row>
+      <Switch
+        label="Pencil Starts Markup"
+        value={pencilStartsMarkup}
+        onValueChange={(value) =>
+          library.updateSettings({ pencilStartsMarkup: value })
+        }
+      />
+      <Text textStyle={SECONDARY}>
+        {(pencilStartsMarkup
+          ? "Touch a page with your Apple Pencil to start marking it up, without opening the markup tools first. "
+          : "Open the markup tools (pencil button) before writing with your Apple Pencil. ") +
+          (pencilDetected
+            ? "Palm rejection is on: only the Pencil draws, and your hand resting on the screen is ignored. One finger scrolls."
+            : "iOS doesn’t tell apps whether a Pencil is paired, so it’s detected the first time it touches a page. After that only the Pencil draws, and a resting hand is ignored.")}
+      </Text>
+      {pencilStartsMarkup ? (
+        <Text textStyle={SECONDARY}>
+          {
+            "Leaving markup with a tap: while marking up, a quick tap with your finger closes markup, and the next tap turns the page as usual (or does whatever you set in Shortcuts). Dragging one finger still scrolls, and taps with the Pencil keep drawing. This works once the Pencil has been detected; before that, fingers draw, so use Done instead."
+          }
+        </Text>
+      ) : null}
+      {pencilDetected ? (
+        <Button
+          label="Let Fingers Draw Again"
+          variant="text"
+          onPress={() => library.updateSettings({ pencilDetected: false })}
+        />
+      ) : null}
+    </FieldGroup.Section>
   );
 }
 
@@ -70,8 +786,8 @@ function SyncSection() {
       <FieldGroup.Section title="Sync">
         <Text>Sync isn’t set up yet</Text>
         <Text textStyle={SECONDARY}>
-          Add your Supabase project URL and key to .env.local and restart the development server. See SYNC_SETUP.md in
-          the project folder.
+          Add your Supabase project URL and key to .env.local and restart the
+          development server. See SYNC_SETUP.md in the project folder.
         </Text>
       </FieldGroup.Section>
     );
@@ -82,7 +798,10 @@ function SyncSection() {
     try {
       await action();
     } catch (error) {
-      Alert.alert("Sync", error instanceof Error ? error.message : String(error));
+      Alert.alert(
+        "Sync",
+        error instanceof Error ? error.message : String(error),
+      );
     } finally {
       setBusy(false);
     }
@@ -92,15 +811,17 @@ function SyncSection() {
     const credentials = () => {
       const e = email.current.trim();
       if (!e || password.current.length < 6) {
-        throw new Error("Enter your email and a password of at least 6 characters.");
+        throw new Error(
+          "Enter your email and a password of at least 6 characters.",
+        );
       }
       return [e, password.current] as const;
     };
     return (
       <FieldGroup.Section title="Sync">
         <Text textStyle={SECONDARY}>
-          Sign in with the same account on each iPhone and iPad to keep scores, setlists, markings and your place in
-          each score in sync.
+          Sign in with the same account on each iPhone and iPad to keep scores,
+          setlists, markings and your place in each score in sync.
         </Text>
         <TextInput
           placeholder="Email"
@@ -131,7 +852,7 @@ function SyncSection() {
               if (needsConfirmation) {
                 Alert.alert(
                   "Check your email",
-                  "Open the confirmation link we sent you, then come back and sign in."
+                  "Open the confirmation link we sent you, then come back and sign in.",
                 );
               }
             })
@@ -142,9 +863,16 @@ function SyncSection() {
   }
 
   const { status } = sync;
+  const tooLarge =
+    status.state === "idle" ? (status.lastResult?.tooLarge ?? []) : [];
+  const compressed =
+    status.state === "idle" ? (status.lastResult?.compressed ?? []) : [];
+  const skipped =
+    status.state === "idle" ? (status.lastResult?.skipped ?? []) : [];
+  const manualSync = status.state === "syncing" && status.manual;
   const statusText =
     status.state === "syncing"
-      ? "Syncing…"
+      ? "Syncing automatically…"
       : status.state === "error"
         ? `Last sync failed: ${status.message}`
         : status.lastSyncedAt
@@ -156,26 +884,94 @@ function SyncSection() {
       <Row>
         <Text>Account</Text>
         <Spacer />
-        <Text textStyle={{ color: Color.ios.secondaryLabel }}>{sync.email}</Text>
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {sync.email}
+        </Text>
       </Row>
-      <Text textStyle={status.state === "error" ? { fontSize: 13, color: Color.ios.systemRed } : SECONDARY}>
-        {statusText}
+      {manualSync ? (
+        // Width from the list row, height from the bar.
+        <RNHostView matchContents={{ vertical: true }}>
+          <SyncProgressBar progress={status.progress} />
+        </RNHostView>
+      ) : (
+        <Text
+          textStyle={
+            status.state === "error"
+              ? { fontSize: 13, color: Color.ios.systemRed }
+              : SECONDARY
+          }
+        >
+          {statusText}
+        </Text>
+      )}
+      <Text textStyle={SECONDARY}>
+        Syncs automatically when the app opens, every 30 seconds while it’s
+        open, shortly after you change something, and right away when another
+        device adds a score. Automatic syncs show only a small icon in the
+        Library; Sync Now shows the progress bar. Your settings follow your
+        account too (except thumbnail size, Apple Pencil detection, your own
+        sounds and tool window opacity, which stay on each device).
       </Text>
+      {skipped.length ? (
+        <Text textStyle={{ fontSize: 13, color: Color.ios.systemOrange }}>
+          {`Not synced (too large, you chose to skip them): ${skipped.join(", ")}. Tap Sync Now to choose again.`}
+        </Text>
+      ) : null}
+      {tooLarge.length ? (
+        <Text textStyle={{ fontSize: 13, color: Color.ios.systemOrange }}>
+          {`Can’t sync, even after compressing — kept on this device only: ${tooLarge.join(", ")}. Raise the upload size limit in Supabase (Storage → Settings), then tap Sync Now.`}
+        </Text>
+      ) : null}
+      {compressed.length ? (
+        <Text textStyle={SECONDARY}>
+          {`Compressed to fit the upload limit: ${compressed.join(", ")}. Other devices get the smaller copy; this device keeps the original.`}
+        </Text>
+      ) : null}
       <Button
-        label={status.state === "syncing" ? "Syncing…" : "Sync Now"}
-        disabled={status.state === "syncing"}
-        onPress={() => sync.syncNow()}
+        label={manualSync ? "Syncing…" : "Sync Now"}
+        disabled={manualSync}
+        onPress={() => {
+          // Try files that were too large again, in case the limit was raised.
+          retryLargeFiles();
+          sync.syncNow({ ask: true, manual: true });
+        }}
       />
       <Button
         label="Sign Out"
         variant="text"
         onPress={() =>
-          Alert.alert("Sign out?", "Your scores stay on this device. Sync stops until you sign in again.", [
-            { text: "Cancel", style: "cancel" },
-            { text: "Sign Out", style: "destructive", onPress: () => withBusy(sync.signOut) },
-          ])
+          Alert.alert(
+            "Sign out?",
+            "Your scores stay on this device. Sync stops until you sign in again.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Sign Out",
+                style: "destructive",
+                onPress: () => withBusy(sync.signOut),
+              },
+            ],
+          )
         }
       />
     </FieldGroup.Section>
   );
 }
+
+/** Every section, by id, in the order the user chose in Reorder. */
+const SECTIONS: Record<SettingsSectionId, () => React.ReactNode> = {
+  sync: SyncSection,
+  library: LibrarySection,
+  appearance: AppearanceSection,
+  reading: ReadingSection,
+  animations: AnimationSection,
+  shortcuts: ShortcutsSection,
+  pencil: PencilSection,
+  metronome: MetronomeSection,
+  tuner: TunerSection,
+  timer: TimerSection,
+  practice: PracticeLogSection,
+  windows: WindowsSection,
+  computer: ComputerSection,
+  about: AboutSection,
+};

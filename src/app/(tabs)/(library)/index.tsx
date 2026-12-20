@@ -1,49 +1,117 @@
 import { Color, Link, router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
-import { Alert, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState } from "@/components/empty-state";
 import { scoreSubtitle } from "@/components/score-row";
 import { ScoreThumbnail } from "@/components/score-thumbnail";
+import { SyncProgressBar } from "@/components/sync-progress";
+import { BusyOverlay } from "@/components/busy-overlay";
+import { useShareScore } from "@/components/share-score";
 import { useLibrary } from "@/lib/library-context";
+import { useSync } from "@/lib/sync-context";
 import type { Score, ThumbnailSize } from "@/lib/storage";
 
 export default function LibraryScreen() {
   const library = useLibrary();
+  const sync = useSync();
   const [query, setQuery] = useState("");
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const size = library.settings.thumbnailSize;
-  const minCardWidth = CARD_WIDTHS[size];
-  const columns = Math.max(size === "large" ? 1 : 2, Math.floor((width - PADDING * 2 + GAP) / (minCardWidth + GAP)));
+  // iPad (or any large screen) gets bigger cards than iPhone for the same size setting.
+  const tablet =
+    (Platform.OS === "ios" && Platform.isPad) || Math.min(width, height) >= 600;
+  // Width the grid can use: the screen minus the notch / home-indicator areas in landscape.
+  const gridWidth =
+    width - insets.left - insets.right - (PADDING - GAP / 2) * 2;
+  const columns = Math.max(
+    1,
+    Math.round(
+      gridWidth / (tablet ? TABLET_CARD_WIDTHS : PHONE_CARD_WIDTHS)[size],
+    ),
+  );
+  // Exact pixel width per card: percentages break inside the link wrapper of each card.
+  const slotWidth = Math.floor(gridWidth / columns);
 
+  const sort = library.settings.librarySort;
   const scores = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = q ? library.scores.filter((s) => s.title.toLowerCase().includes(q)) : library.scores;
-    return [...list].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
-  }, [library.scores, query]);
+    const list = q
+      ? library.scores.filter((s) => s.title.toLowerCase().includes(q))
+      : library.scores;
+    const byName = (a: Score, b: Score) =>
+      a.title.localeCompare(b.title, undefined, { numeric: true });
+    const sorted = [...list];
+    switch (sort) {
+      case "recent":
+        // Most recently opened first; never-opened scores after, newest added first.
+        sorted.sort(
+          (a, b) =>
+            (b.openedAt ?? 0) - (a.openedAt ?? 0) || b.addedAt - a.addedAt,
+        );
+        break;
+      case "added":
+        sorted.sort((a, b) => b.addedAt - a.addedAt || byName(a, b));
+        break;
+      case "za":
+        sorted.sort((a, b) => byName(b, a));
+        break;
+      default:
+        sorted.sort(byName);
+    }
+    return sorted;
+  }, [library.scores, query, sort]);
+
+  const share = useShareScore();
 
   const importScores = async () => {
     try {
-      await library.importScores();
+      const ids = await library.importScores();
+      // Ask whether to use the name found in each score or a custom one.
+      if (ids.length) {
+        router.push({
+          pathname: "/name-scores",
+          params: { ids: ids.join(",") },
+        });
+      }
     } catch (error) {
       Alert.alert("Import failed", String(error));
     }
   };
 
-  const rename = (score: Score) =>
-    Alert.prompt(
-      "Rename Score",
-      undefined,
-      (title) => title.trim() && library.renameScore(score.id, title.trim()),
-      "plain-text",
-      score.title
-    );
+  /** Makes a setlist with this score in it (the Setlists tab appears once one exists). */
+  const newSetlistWith = (score: Score) =>
+    Alert.prompt("New Setlist", undefined, (name) => {
+      if (!name.trim()) return;
+      const id = library.createSetlist(name.trim());
+      library.setSetlistScores(id, [score.id]);
+    });
 
   const remove = (score: Score) =>
-    Alert.alert(`Delete “${score.title}”?`, "The PDF and its markings are removed from this device.", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => library.deleteScore(score.id) },
-    ]);
+    Alert.alert(
+      `Delete “${score.title}”?`,
+      "The PDF and its markings are removed from this device.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => library.deleteScore(score.id),
+        },
+      ],
+    );
 
   const addToSetlist = (score: Score, setlistId: string) => {
     const setlist = library.getSetlist(setlistId);
@@ -59,11 +127,43 @@ export default function LibraryScreen() {
         numColumns={columns}
         keyExtractor={(s) => s.id}
         contentInsetAdjustmentBehavior="automatic"
-        columnWrapperStyle={styles.columns}
-        contentContainerStyle={scores.length === 0 ? { flexGrow: 1 } : styles.grid}
+        // FlatList throws if columnWrapperStyle is set on a single-column list (Large thumbnails on iPhone).
+        columnWrapperStyle={columns > 1 ? styles.columns : undefined}
+        contentContainerStyle={
+          scores.length === 0
+            ? { flexGrow: 1 }
+            : [
+                styles.grid,
+                {
+                  paddingLeft: insets.left + PADDING - GAP / 2,
+                  paddingRight: insets.right + PADDING - GAP / 2,
+                },
+              ]
+        }
+        ListHeaderComponent={
+          sync.status.state !== "syncing" ? undefined : sync.status.manual ? (
+            <View style={styles.syncBar}>
+              <SyncProgressBar progress={sync.status.progress} />
+            </View>
+          ) : (
+            // Automatic syncs: just a small sign that something is happening.
+            <View
+              style={styles.syncIcon}
+              accessible
+              accessibilityLabel="Syncing"
+            >
+              <ActivityIndicator size="small" />
+              <Text style={styles.syncIconText}>Syncing</Text>
+            </View>
+          )
+        }
         ListEmptyComponent={
           !library.loaded ? undefined : query ? (
-            <EmptyState icon="magnifyingglass" title="No Results" message={`No scores match “${query}”.`} />
+            <EmptyState
+              icon="magnifyingglass"
+              title="No Results"
+              message={`No scores match “${query}”.`}
+            />
           ) : (
             <EmptyState
               icon="music.note.list"
@@ -74,50 +174,116 @@ export default function LibraryScreen() {
             />
           )
         }
+        // Re-render the cells when the card width or size setting changes.
+        extraData={`${slotWidth}-${size}`}
         renderItem={({ item }) => (
-          <Link href={{ pathname: "/score/[id]", params: { id: item.id } }} asChild>
-            <Link.Trigger>
-              <Pressable
-                style={({ pressed }) => [{ width: `${100 / columns}%` }, styles.cardSlot, pressed && { opacity: 0.6 }]}
-              >
-                <View style={styles.card}>
-                  <View style={styles.shadow}>
-                    <ScoreThumbnail score={item} />
+          // The width lives on a plain wrapper: Link's asChild merging drops function styles
+          // (like Pressable's pressed style), which is why the size setting used to do nothing.
+          <View style={[styles.cardSlot, { width: slotWidth }]}>
+            <Link
+              href={{ pathname: "/score/[id]", params: { id: item.id } }}
+              asChild
+            >
+              <Link.Trigger>
+                <Pressable style={styles.pressable}>
+                  <View style={styles.card}>
+                    <View style={styles.shadow}>
+                      <ScoreThumbnail score={item} />
+                    </View>
+                    <Text
+                      style={[
+                        styles.title,
+                        size === "small" && styles.titleSmall,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {item.title}
+                    </Text>
+                    <Text style={styles.subtitle} numberOfLines={1}>
+                      {scoreSubtitle(item)}
+                    </Text>
                   </View>
-                  <Text style={styles.title} numberOfLines={2}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.subtitle} numberOfLines={1}>
-                    {scoreSubtitle(item)}
-                  </Text>
-                </View>
-              </Pressable>
-            </Link.Trigger>
-            <Link.Menu>
-              <Link.MenuAction title="Rename" icon="pencil" onPress={() => rename(item)} />
-              <Link.Menu title="Add to Setlist" icon="text.badge.plus">
-                {library.setlists.length === 0 ? (
-                  <Link.MenuAction title="No setlists yet" disabled onPress={() => {}} />
-                ) : (
-                  library.setlists.map((setlist) => (
+                </Pressable>
+              </Link.Trigger>
+              <Link.Menu>
+                <Link.MenuAction
+                  title="Edit Title & Thumbnail"
+                  icon="pencil"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/edit-score/[id]",
+                      params: { id: item.id },
+                    })
+                  }
+                />
+                <Link.MenuAction
+                  title="Rotate, Reorder & Duplicate Pages"
+                  icon="square.grid.2x2"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/edit-pages/[id]",
+                      params: { id: item.id },
+                    })
+                  }
+                />
+                <Link.MenuAction
+                  title="Share PDF…"
+                  icon="square.and.arrow.up"
+                  onPress={() => share.ask(item)}
+                />
+                <Link.Menu title="Add to Setlist" icon="text.badge.plus">
+                  {library.setlists.map((setlist) => (
                     <Link.MenuAction
                       key={setlist.id}
                       title={setlist.name}
                       onPress={() => addToSetlist(item, setlist.id)}
                     />
-                  ))
-                )}
+                  ))}
+                  <Link.MenuAction
+                    title="New Setlist…"
+                    icon="plus"
+                    onPress={() => newSetlistWith(item)}
+                  />
+                </Link.Menu>
+                <Link.MenuAction
+                  title="Delete"
+                  icon="trash"
+                  destructive
+                  onPress={() => remove(item)}
+                />
               </Link.Menu>
-              <Link.MenuAction title="Delete" icon="trash" destructive onPress={() => remove(item)} />
-            </Link.Menu>
-          </Link>
+            </Link>
+          </View>
         )}
       />
-      <Stack.SearchBar placeholder="Search scores" onChangeText={(e) => setQuery(e.nativeEvent.text)} />
+      <Stack.SearchBar
+        placeholder="Search scores"
+        onChangeText={(e) => setQuery(e.nativeEvent.text)}
+      />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="plus" onPress={importScores} />
+        <Stack.Toolbar.Menu icon="plus" title="Add Scores">
+          <Stack.Toolbar.MenuAction icon="doc.badge.plus" onPress={importScores}>
+            Import PDFs
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="doc.viewfinder" onPress={() => router.push("/scan")}>
+            Scan Paper Music
+          </Stack.Toolbar.MenuAction>
+        </Stack.Toolbar.Menu>
       </Stack.Toolbar>
+      <BusyOverlay message={share.busy} />
       <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu icon="arrow.up.arrow.down" title="Sort By">
+          {SORT_OPTIONS.map(({ value, label, icon }) => (
+            <Stack.Toolbar.MenuAction
+              key={value}
+              icon={icon}
+              isOn={sort === value}
+              onPress={() => library.updateSettings({ librarySort: value })}
+            >
+              {label}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
         <Stack.Toolbar.Menu icon="square.grid.2x2" title="Thumbnail Size">
           {SIZE_OPTIONS.map(({ value, label, icon }) => (
             <Stack.Toolbar.MenuAction
@@ -130,10 +296,11 @@ export default function LibraryScreen() {
             </Stack.Toolbar.MenuAction>
           ))}
         </Stack.Toolbar.Menu>
-      </Stack.Toolbar>
-      <Stack.Toolbar placement="bottom">
-        <Stack.Toolbar.Spacer />
-        <Stack.Toolbar.Button icon="gearshape" onPress={() => router.push("/settings")} />
+        {/* In the top bar so the tab bar never covers it on iPhone. */}
+        <Stack.Toolbar.Button
+          icon="gearshape"
+          onPress={() => router.push("/settings")}
+        />
       </Stack.Toolbar>
     </>
   );
@@ -141,8 +308,28 @@ export default function LibraryScreen() {
 
 const PADDING = 16;
 const GAP = 16;
-/** Minimum card width per thumbnail size; the grid fits as many columns as it can. */
-const CARD_WIDTHS: Record<ThumbnailSize, number> = { small: 105, medium: 150, large: 220 };
+/**
+ * Target card width per thumbnail size; the grid picks the column count closest to it.
+ * iPhone portrait (~390pt): small 4, medium 3, large 2 columns.
+ * iPad portrait (~820pt): small 6, medium 5, large 3 columns. More columns in landscape.
+ */
+const PHONE_CARD_WIDTHS: Record<ThumbnailSize, number> = {
+  small: 90,
+  medium: 125,
+  large: 185,
+};
+const TABLET_CARD_WIDTHS: Record<ThumbnailSize, number> = {
+  small: 130,
+  medium: 175,
+  large: 260,
+};
+
+const SORT_OPTIONS = [
+  { value: "recent", label: "Last Used", icon: "clock" },
+  { value: "added", label: "Date Added", icon: "calendar" },
+  { value: "az", label: "Name (A to Z)", icon: "textformat" },
+  { value: "za", label: "Name (Z to A)", icon: "textformat" },
+] as const;
 
 const SIZE_OPTIONS = [
   { value: "small", label: "Small", icon: "square.grid.3x3" },
@@ -151,9 +338,20 @@ const SIZE_OPTIONS = [
 ] as const;
 
 const styles = StyleSheet.create({
-  grid: { paddingHorizontal: PADDING - GAP / 2, paddingTop: 8, paddingBottom: 24, rowGap: 22 },
+  // Extra bottom room so the last row clears the tab bar on iPhone.
+  grid: { paddingTop: 8, paddingBottom: 48, rowGap: 22 },
   columns: { alignItems: "flex-start" },
   cardSlot: { paddingHorizontal: GAP / 2 },
+  pressable: { width: "100%" },
+  syncBar: { paddingHorizontal: GAP / 2, paddingBottom: 12 },
+  syncIcon: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingBottom: 8,
+  },
+  syncIconText: { fontSize: 12, color: Color.ios.secondaryLabel },
   card: { gap: 4 },
   shadow: {
     borderRadius: 6,
@@ -161,5 +359,10 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   title: { fontSize: 15, fontWeight: "600", color: Color.ios.label },
-  subtitle: { fontSize: 12, color: Color.ios.secondaryLabel, fontVariant: ["tabular-nums"] },
+  titleSmall: { fontSize: 13 },
+  subtitle: {
+    fontSize: 12,
+    color: Color.ios.secondaryLabel,
+    fontVariant: ["tabular-nums"],
+  },
 });

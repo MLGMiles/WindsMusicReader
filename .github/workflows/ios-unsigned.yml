@@ -1,0 +1,98 @@
+# Builds an unsigned iOS app (.ipa) for sideloading with Sideloadly or AltStore, which sign it
+# with your own Apple ID. No Apple Developer account or EAS needed.
+#
+# Run it: GitHub → Actions → "Build unsigned IPA" → Run workflow. When it finishes, download
+# the "WindsMusicReader-ipa" artifact from the run's page and unzip it.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_KEY (the publishable key, never a secret key)
+
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      # Built into the app's JavaScript while Xcode bundles it.
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_KEY }}
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Check the Supabase secrets are set
+        run: |
+          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_KEY" ]; then
+            echo "::warning::EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_KEY is not set. The app will build, but sync won't work."
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Use the newest Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Generate the iOS project
+        # Also installs the CocoaPods dependencies.
+        run: npx expo prebuild --platform ios --clean --no-install && cd ios && pod install
+
+      - name: Build the app without signing
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building $SCHEME from $WORKSPACE"
+          if ! xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            > xcodebuild.log 2>&1; then
+            echo "::error::The Xcode build failed. The errors are below; the full log is in the xcodebuild-log artifact."
+            grep -n -E "error:|❌|FAILED" xcodebuild.log | head -n 80 || tail -n 120 xcodebuild.log
+            exit 1
+          fi
+          tail -n 5 xcodebuild.log
+
+      - name: Package the .ipa
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Packaging $APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry WindsMusicReader-unsigned.ipa Payload
+          ls -lh WindsMusicReader-unsigned.ipa
+
+      - name: Upload the .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: WindsMusicReader-ipa
+          path: WindsMusicReader-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload the build log (only if the build failed)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore

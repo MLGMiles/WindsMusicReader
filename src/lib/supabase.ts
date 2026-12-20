@@ -1,6 +1,6 @@
-import "expo-sqlite/localStorage/install";
-
 import { createClient } from "@supabase/supabase-js";
+
+import { kvStorage } from "@/lib/kv-storage";
 
 /**
  * Supabase connection for sync. Set these in `.env.local` (see SYNC_SETUP.md):
@@ -14,7 +14,7 @@ export const supabase =
   url && key
     ? createClient(url, key, {
         auth: {
-          storage: localStorage,
+          storage: kvStorage,
           autoRefreshToken: true,
           persistSession: true,
           detectSessionInUrl: false,

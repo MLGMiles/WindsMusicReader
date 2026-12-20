@@ -17,13 +17,57 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
   touch-action: none;
+}
+
+/* Page by page, fit to width: a page taller than the screen scrolls vertically. */
+#stage.fit-width {
+  overflow-y: auto;
+  align-items: flex-start;
+  overscroll-behavior: contain;
+}
+
+#stage.fit-width .page {
+  /* Centers short pages vertically without cutting off the top of tall ones. */
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+/* Continuous scroll: every page in one column. */
+#stage.scroll {
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+#stage.scroll .slot {
+  position: relative;
+  margin: 0 auto 8px;
+  background: #fff;
+}
+
+/* While reading (not marking up), let the browser scroll vertically. */
+#stage.fit-width.reading,
+#stage.scroll.reading {
+  touch-action: pan-y;
 }
 
 .page {
   position: relative;
   background: #fff;
   flex: none;
+}
+
+/* Dark pages: invert the printed music only, so markings keep their colors. */
+body.dark-pages .page,
+body.dark-pages .slot {
+  background: #000;
+}
+
+body.dark-pages .page canvas.pdf {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 .page canvas {
@@ -68,4 +112,93 @@ body {
 
 #status[hidden] {
   display: none;
+}
+
+/* Shows the eraser's size under the finger or Pencil while erasing. */
+#eraser-ring {
+  display: none;
+  position: fixed;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(0, 0, 0, 0.55);
+  background: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* Zoomed in: the pages are bigger than the screen and scroll in both directions. */
+#stage.zoomed {
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  overscroll-behavior: contain;
+}
+
+#stage.zoomed .page {
+  margin: auto;
+}
+
+#stage.zoomed.reading {
+  touch-action: pan-x pan-y;
+}
+
+#stage.scroll.zoomed .slot {
+  margin: 0 0 8px;
+}
+
+/* Half-page turns: next page's top half over this page's bottom half. */
+.half-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: none;
+}
+
+.half-clip {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+
+.half-bottom {
+  box-shadow: 0 -2px 0 rgba(10, 132, 255, 0.85);
+}
+
+/* Snapshot of the old pages, animated away during a page turn. */
+.turn-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  will-change: transform, opacity;
+}
+
+.turn-overlay canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+body.dark-pages .turn-overlay canvas.pdf {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* After following a jump link: a button back to where you were. */
+#link-back {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 50;
+  border: none;
+  border-radius: 22px;
+  padding: 11px 18px;
+  background: rgba(10, 132, 255, 0.95);
+  color: #fff;
+  font: 600 16px -apple-system, "Helvetica Neue", sans-serif;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }

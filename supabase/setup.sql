@@ -29,6 +29,11 @@ create table if not exists public.setlists (
 alter table public.scores enable row level security;
 alter table public.setlists enable row level security;
 
+-- Newer Supabase projects don't give the app's roles access to new tables automatically.
+-- Signed-in users get access here; the policies below limit them to their own rows.
+grant select, insert, update, delete on public.scores to authenticated;
+grant select, insert, update, delete on public.setlists to authenticated;
+
 drop policy if exists "Own scores" on public.scores;
 create policy "Own scores" on public.scores
   for all to authenticated
@@ -66,3 +71,39 @@ drop policy if exists "Delete own score files" on storage.objects;
 create policy "Delete own score files" on storage.objects
   for delete to authenticated
   using (bucket_id = 'scores' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- Realtime: lets the app sync right away when another device (or the upload page) adds or
+-- changes a score or setlist. Safe to run more than once.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'scores'
+  ) then
+    alter publication supabase_realtime add table public.scores;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'setlists'
+  ) then
+    alter publication supabase_realtime add table public.setlists;
+  end if;
+end $$;
+
+-- Scores uploaded from a computer (the upload page) are marked so the app asks for a name
+-- when they arrive. Safe to run more than once.
+alter table public.scores add column if not exists needs_name boolean not null default false;
+
+-- Settings that follow the account (theme, reading options, shortcuts, metronome, tuner…).
+create table if not exists public.user_settings (
+  user_id uuid primary key default auth.uid() references auth.users on delete cascade,
+  settings jsonb not null default '{}'::jsonb,
+  updated_at bigint not null default 0
+);
+alter table public.user_settings enable row level security;
+grant select, insert, update, delete on public.user_settings to authenticated;
+drop policy if exists "Own settings" on public.user_settings;
+create policy "Own settings" on public.user_settings
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));

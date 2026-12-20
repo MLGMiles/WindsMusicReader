@@ -1,7 +1,13 @@
 import { Image } from "expo-image";
 import { Color } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { ActivityIndicator, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import {
+  ActivityIndicator,
+  type StyleProp,
+  StyleSheet,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { type Score, thumbnailFile } from "@/lib/storage";
 
@@ -12,13 +18,17 @@ type Props = {
   compact?: boolean;
 };
 
-/** First page of a score, shown like a sheet of paper. */
+/** A page of a score (or a picked photo), shown like a sheet of paper. */
 export function ScoreThumbnail({ score, style, compact }: Props) {
   return (
     <View style={[styles.page, compact && styles.compact, style]}>
       {score.thumbnail === "ok" ? (
         <Image
-          source={{ uri: thumbnailFile(score.id).uri }}
+          // cacheKey changes when the thumbnail is replaced, so the new image is shown.
+          source={{
+            uri: thumbnailFile(score.id).uri,
+            cacheKey: `${score.id}-${score.thumbnailVersion ?? 0}`,
+          }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
           contentPosition="top"
@@ -26,7 +36,11 @@ export function ScoreThumbnail({ score, style, compact }: Props) {
           recyclingKey={score.id}
         />
       ) : score.thumbnail === "failed" ? (
-        <SymbolView name="music.note" size={compact ? 14 : 32} tintColor="#8e8e93" />
+        <SymbolView
+          name="music.note"
+          size={compact ? 14 : 32}
+          tintColor="#8e8e93"
+        />
       ) : (
         <ActivityIndicator size="small" color="#8e8e93" />
       )}

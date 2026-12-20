@@ -23,10 +23,12 @@ straight away instead: **Authentication** → **Sign In / Providers** → **Emai
 
 ## 4. Connect the app
 
-1. In Supabase, open **Project Settings** → **API Keys** (or the **Connect** button at the top)
-   and copy:
-   - the **Project URL** (`https://xxxx.supabase.co`)
-   - the **publishable** key (`sb_publishable_...`; older projects call it the `anon` key).
+1. In Supabase, copy:
+   - the **Project URL** (`https://xxxx.supabase.co`): click **Connect** at the top of the
+     dashboard, or open **Project Settings** → **Data API**. You can also build it yourself: the
+     dashboard's address is `supabase.com/dashboard/project/<ref>`, and the URL is
+     `https://<ref>.supabase.co`.
+   - from **Project Settings** → **API Keys**, the **publishable** key (`sb_publishable_...`; older projects call it the `anon` key).
      Never use the secret / `service_role` key in the app.
 2. Create a file named `.env.local` in the project folder (next to `package.json`):
 
@@ -39,7 +41,7 @@ straight away instead: **Authentication** → **Sign In / Providers** → **Emai
 
 ## 5. Sign in on each device
 
-Open **Settings** (gear button, bottom right of the Library), choose **Create Account** once,
+Open **Settings** (gear button, top right of the Library), choose **Create Account** once,
 then **Sign In** with the same email and password on your iPhone and your iPad.
 
 Sync runs when the app opens, when you come back to it, and a few seconds after any change.
