@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <style>
+      /*__VIEWER_CSS__*/
+    </style>
+  </head>
+  <body tabindex="-1">
+    <div id="stage"></div>
+    <div id="indicator"></div>
+    <div id="status">Loading…</div>
+
+    <!-- pdf.js worker source, turned into a Blob worker at runtime. Never executed as-is. -->
+    <script id="pdf-worker-src" type="text/plain">/*__PDF_WORKER__*/</script>
+    <!-- Base64 WebAssembly decoders (JBIG2, JPEG 2000) used by scanned scores. -->
+    <script id="wasm-data" type="application/json">/*__WASM_DATA__*/</script>
+
+    <script type="module">/*__PDF_LIB__*/</script>
+    <script type="module">/*__VIEWER_JS__*/</script>
+  </body>
+</html>
