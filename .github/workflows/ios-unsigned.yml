@@ -25,11 +25,31 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v4
 
-      - name: Check the Supabase secrets are set
+      - name: Check the Supabase secrets
+        # Stops early with a clear message instead of building an app that can't sign in.
+        # The values themselves are never printed.
         run: |
-          if [ -z "$EXPO_PUBLIC_SUPABASE_URL" ] || [ -z "$EXPO_PUBLIC_SUPABASE_KEY" ]; then
-            echo "::warning::EXPO_PUBLIC_SUPABASE_URL or EXPO_PUBLIC_SUPABASE_KEY is not set. The app will build, but sync won't work."
+          set -euo pipefail
+          tidy() { printf '%s' "$1" | tr -d '[:space:]' | sed -E "s/^EXPO_PUBLIC_SUPABASE_(URL|KEY)=//; s/^[\"']+//; s/[\"']+\$//"; }
+          url=$(tidy "$EXPO_PUBLIC_SUPABASE_URL")
+          key=$(tidy "$EXPO_PUBLIC_SUPABASE_KEY")
+          problems=0
+          if [ -z "$url" ]; then
+            echo "::error::The EXPO_PUBLIC_SUPABASE_URL secret is missing or empty. Check its name and value."; problems=1
+          elif ! printf '%s' "$url" | grep -Eq '^https://[a-z0-9]+\.supabase\.co/?$'; then
+            echo "::error::EXPO_PUBLIC_SUPABASE_URL should look like https://xxxx.supabase.co"; problems=1
           fi
+          if [ -z "$key" ]; then
+            echo "::error::The EXPO_PUBLIC_SUPABASE_KEY secret is missing or empty. Check its name and value."; problems=1
+          elif printf '%s' "$key" | grep -q '^sb_secret_'; then
+            echo "::error::EXPO_PUBLIC_SUPABASE_KEY is a SECRET key. Use the publishable key (sb_publishable_...) and rotate the secret key in Supabase."; problems=1
+          elif ! printf '%s' "$key" | grep -Eq '^(sb_publishable_|eyJ)'; then
+            echo "::error::EXPO_PUBLIC_SUPABASE_KEY should start with sb_publishable_"; problems=1
+          fi
+          if [ "$EXPO_PUBLIC_SUPABASE_KEY" != "$key" ] || [ "$EXPO_PUBLIC_SUPABASE_URL" != "$url" ]; then
+            echo "::warning::A Supabase secret has extra spaces, line breaks, quotes or its name in the value. The app cleans this up, but re-pasting the secret is tidier."
+          fi
+          exit $problems
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
