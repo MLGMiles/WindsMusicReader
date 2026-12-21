@@ -1,8 +1,11 @@
 # Builds an unsigned iOS app (.ipa) for sideloading with Sideloadly or AltStore, which sign it
 # with your own Apple ID. No Apple Developer account or EAS needed.
 #
-# Run it: GitHub → Actions → "Build unsigned IPA" → Run workflow. When it finishes, download
-# the "WindsMusicReader-ipa" artifact from the run's page and unzip it.
+# Runs by itself when a version tag (v1.2.0) is pushed, and then publishes a GitHub release
+# "Winds Music Reader 1.2.0" with the .ipa attached (notes from release-notes/<version>.md).
+# Can also be run by hand: GitHub → Actions → "Build unsigned IPA" → Run workflow; then the
+# .ipa is only in the run's "WindsMusicReader-ipa" artifact.
+# Only one build runs at a time; a newer one waits for the running one to finish.
 #
 # Needs two repository secrets (Settings → Secrets and variables → Actions):
 #   EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_KEY (the publishable key, never a secret key)
@@ -11,6 +14,16 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-ipa
+  cancel-in-progress: false
 
 jobs:
   ios:
@@ -99,15 +112,34 @@ jobs:
           echo "Packaging $APP"
           mkdir -p Payload
           cp -R "$APP" Payload/
-          zip -qry WindsMusicReader-unsigned.ipa Payload
-          ls -lh WindsMusicReader-unsigned.ipa
+          VERSION=$(node -p "require('./app.json').expo.version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          zip -qry "WindsMusicReader-$VERSION.ipa" Payload
+          ls -lh "WindsMusicReader-$VERSION.ipa"
 
       - name: Upload the .ipa
         uses: actions/upload-artifact@v4
         with:
           name: WindsMusicReader-ipa
-          path: WindsMusicReader-unsigned.ipa
+          path: WindsMusicReader-${{ env.VERSION }}.ipa
           retention-days: 14
+
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          NOTES="release-notes/${VERSION}.md"
+          if [ -f "$NOTES" ]; then cp "$NOTES" release-body.md; else echo "Winds Music Reader ${VERSION}" > release-body.md; fi
+          if [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
+            echo "::warning::Tag ${GITHUB_REF_NAME} doesn't match app.json version ${VERSION}."
+          fi
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Winds Music Reader ${{ env.VERSION }}
+          body_path: release-body.md
+          files: WindsMusicReader-${{ env.VERSION }}.ipa
 
       - name: Upload the build log (only if the build failed)
         if: failure()

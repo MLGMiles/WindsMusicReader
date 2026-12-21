@@ -19,6 +19,7 @@ import { ScoreThumbnail } from "@/components/score-thumbnail";
 import { SyncProgressBar } from "@/components/sync-progress";
 import { BusyOverlay } from "@/components/busy-overlay";
 import { useShareScore } from "@/components/share-score";
+import { useOpenSharedSetlist } from "@/components/shared-setlist";
 import { useLibrary } from "@/lib/library-context";
 import { useSync } from "@/lib/sync-context";
 import type { Score, ThumbnailSize } from "@/lib/storage";
@@ -27,6 +28,19 @@ export default function LibraryScreen() {
   const library = useLibrary();
   const sync = useSync();
   const [query, setQuery] = useState("");
+  /** Show only one composer's scores, or only scores with a tag. */
+  const [filter, setFilter] = useState<{ composer?: string; tag?: string }>({});
+  const composers = useMemo(
+    () =>
+      [...new Set(library.scores.map((s) => s.composer).filter((c): c is string => !!c))].sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [library.scores],
+  );
+  const tags = useMemo(
+    () => [...new Set(library.scores.flatMap((s) => s.tags ?? []))].sort((a, b) => a.localeCompare(b)),
+    [library.scores],
+  );
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const size = library.settings.thumbnailSize;
@@ -47,10 +61,15 @@ export default function LibraryScreen() {
 
   const sort = library.settings.librarySort;
   const scores = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = q
-      ? library.scores.filter((s) => s.title.toLowerCase().includes(q))
-      : library.scores;
+    // Every word must match the title, composer or a tag.
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const list = library.scores.filter((s) => {
+      if (filter.composer && s.composer !== filter.composer) return false;
+      if (filter.tag && !s.tags?.includes(filter.tag)) return false;
+      if (!words.length) return true;
+      const text = [s.title, s.composer ?? "", ...(s.tags ?? [])].join(" ").toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
     const byName = (a: Score, b: Score) =>
       a.title.localeCompare(b.title, undefined, { numeric: true });
     const sorted = [...list];
@@ -72,7 +91,9 @@ export default function LibraryScreen() {
         sorted.sort(byName);
     }
     return sorted;
-  }, [library.scores, query, sort]);
+  }, [library.scores, query, sort, filter]);
+  const filterLabel = filter.composer ?? filter.tag;
+  const openShared = useOpenSharedSetlist();
 
   const share = useShareScore();
 
@@ -141,7 +162,15 @@ export default function LibraryScreen() {
               ]
         }
         ListHeaderComponent={
-          sync.status.state !== "syncing" ? undefined : sync.status.manual ? (
+          filterLabel ? (
+            <Pressable
+              onPress={() => setFilter({})}
+              accessibilityLabel={`Showing ${filterLabel}. Tap to show all scores.`}
+              style={({ pressed }) => [styles.filterChip, pressed && { opacity: 0.6 }]}
+            >
+              <Text style={styles.filterText}>{`${filterLabel}  ✕`}</Text>
+            </Pressable>
+          ) : sync.status.state !== "syncing" ? undefined : sync.status.manual ? (
             <View style={styles.syncBar}>
               <SyncProgressBar progress={sync.status.progress} />
             </View>
@@ -158,11 +187,13 @@ export default function LibraryScreen() {
           )
         }
         ListEmptyComponent={
-          !library.loaded ? undefined : query ? (
+          !library.loaded ? undefined : query || filterLabel ? (
             <EmptyState
               icon="magnifyingglass"
               title="No Results"
-              message={`No scores match “${query}”.`}
+              message={
+                query ? `No scores match “${query}”.` : `No scores for “${filterLabel}”.`
+              }
             />
           ) : (
             <EmptyState
@@ -207,7 +238,7 @@ export default function LibraryScreen() {
               </Link.Trigger>
               <Link.Menu>
                 <Link.MenuAction
-                  title="Edit Title & Thumbnail"
+                  title="Edit Title, Composer & Tags"
                   icon="pencil"
                   onPress={() =>
                     router.push({
@@ -257,7 +288,7 @@ export default function LibraryScreen() {
         )}
       />
       <Stack.SearchBar
-        placeholder="Search scores"
+        placeholder="Search titles, composers, tags"
         onChangeText={(e) => setQuery(e.nativeEvent.text)}
       />
       <Stack.Toolbar placement="left">
@@ -268,10 +299,53 @@ export default function LibraryScreen() {
           <Stack.Toolbar.MenuAction icon="doc.viewfinder" onPress={() => router.push("/scan")}>
             Scan Paper Music
           </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon="person.2" onPress={openShared.open}>
+            Open a Shared Setlist…
+          </Stack.Toolbar.MenuAction>
         </Stack.Toolbar.Menu>
       </Stack.Toolbar>
-      <BusyOverlay message={share.busy} />
+      <BusyOverlay message={share.busy ?? openShared.busy} />
       <Stack.Toolbar placement="right">
+        {composers.length || tags.length ? (
+          <Stack.Toolbar.Menu
+            icon={
+              filterLabel
+                ? "line.3.horizontal.decrease.circle.fill"
+                : "line.3.horizontal.decrease.circle"
+            }
+            title="Filter"
+          >
+            <Stack.Toolbar.MenuAction isOn={!filterLabel} onPress={() => setFilter({})}>
+              All Scores
+            </Stack.Toolbar.MenuAction>
+            {composers.length ? (
+              <Stack.Toolbar.Menu title="Composer" icon="person">
+                {composers.map((composer) => (
+                  <Stack.Toolbar.MenuAction
+                    key={composer}
+                    isOn={filter.composer === composer}
+                    onPress={() => setFilter({ composer })}
+                  >
+                    {composer}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+            ) : null}
+            {tags.length ? (
+              <Stack.Toolbar.Menu title="Tag" icon="tag">
+                {tags.map((tag) => (
+                  <Stack.Toolbar.MenuAction
+                    key={tag}
+                    isOn={filter.tag === tag}
+                    onPress={() => setFilter({ tag })}
+                  >
+                    {tag}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+            ) : null}
+          </Stack.Toolbar.Menu>
+        ) : null}
         <Stack.Toolbar.Menu icon="arrow.up.arrow.down" title="Sort By">
           {SORT_OPTIONS.map(({ value, label, icon }) => (
             <Stack.Toolbar.MenuAction
@@ -352,6 +426,16 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   syncIconText: { fontSize: 12, color: Color.ios.secondaryLabel },
+  filterChip: {
+    alignSelf: "flex-start",
+    marginHorizontal: GAP / 2,
+    marginBottom: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: Color.ios.systemBlue,
+  },
+  filterText: { color: "#fff", fontSize: 14, fontWeight: "600" },
   card: { gap: 4 },
   shadow: {
     borderRadius: 6,

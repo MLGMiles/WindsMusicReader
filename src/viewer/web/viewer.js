@@ -165,7 +165,25 @@ const state = {
   annotations: {},
   history: [], // undo stack: { page, items }
   redo: [], // redo stack: { page, items }
+  // Marking layers: new markings go on `layer`; markings on hidden layers aren't drawn. A marking
+  // without `l` is on the "main" layer.
+  layer: "main",
+  hiddenLayers: new Set(),
+  locked: false, // performance lock: only page turns (and jump links) work
+  crop: false, // page by page: trim the white margins so the music is bigger
+  keys: "pages", // keyboard / page-turn pedal: "pages", "swapped" or "off"
 };
+
+const layerOf = (item) => item.l ?? "main";
+/** Drawn: not on a hidden layer. */
+const shownItem = (item) => !state.hiddenLayers.has(layerOf(item));
+/** Can be erased, moved or changed: on the current layer (and showing). */
+const editable = (item) => layerOf(item) === state.layer && shownItem(item);
+/** Puts a new marking on the current layer. */
+function tagLayer(item) {
+  if (state.layer !== "main") item.l = state.layer;
+  return item;
+}
 
 const twoUpActive = () => state.twoUp && state.mode === "paged";
 const step = () => (twoUpActive() ? 2 : 1);
@@ -212,8 +230,10 @@ function updateClasses() {
 const MAX_CACHED = 8;
 const cache = new Map(); // key -> entry
 
+const cropping = () => state.crop && state.mode === "paged";
+
 function cacheKey(index, slotW, slotH) {
-  return `${index}@${Math.round(slotW)}x${Math.round(slotH)}`;
+  return `${index}@${Math.round(slotW)}x${Math.round(slotH)}${cropping() ? "c" : ""}`;
 }
 
 function releaseEntry(entry) {
@@ -260,12 +280,79 @@ async function layoutPage(doc, index) {
   return { page, rotation };
 }
 
+const FULL_PAGE = { l: 0, t: 0, r: 1, b: 1 };
+const cropCache = new Map();
+
+/**
+ * The part of a page with music on it (fractions of the page), found from a small picture of
+ * it: rows and columns with dark pixels, plus a little margin. The whole page if it's blank.
+ */
+async function cropBox(page, rotation, key) {
+  if (cropCache.has(key)) return cropCache.get(key);
+  const base = page.getViewport({ scale: 1, rotation });
+  const viewport = page.getViewport({ scale: 260 / Math.max(base.width, base.height), rotation });
+  const w = Math.max(1, Math.ceil(viewport.width));
+  const h = Math.max(1, Math.ceil(viewport.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, w, h);
+  let box = FULL_PAGE;
+  try {
+    await page.render({ canvas, viewport }).promise;
+    const { data } = ctx.getImageData(0, 0, w, h);
+    const rows = new Uint16Array(h);
+    const cols = new Uint16Array(w);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114 < 170) {
+          rows[y]++;
+          cols[x]++;
+        }
+      }
+    }
+    // Ignore specks: a row or column needs a couple of dark pixels.
+    const first = (counts) => counts.findIndex((n) => n >= 2);
+    const last = (counts) => counts.length - 1 - [...counts].reverse().findIndex((n) => n >= 2);
+    const top = first(rows);
+    const left = first(cols);
+    if (top >= 0 && left >= 0) {
+      const margin = 0.025;
+      box = {
+        l: Math.max(0, left / w - margin),
+        t: Math.max(0, top / h - margin),
+        r: Math.min(1, (last(cols) + 1) / w + margin),
+        b: Math.min(1, (last(rows) + 1) / h + margin),
+      };
+      // Not worth it for a few pixels, and never crop to a sliver.
+      if ((box.r - box.l) * (box.b - box.t) > 0.94 || box.r - box.l < 0.2 || box.b - box.t < 0.2) box = FULL_PAGE;
+    }
+  } catch {
+    box = FULL_PAGE;
+  }
+  canvas.width = canvas.height = 0;
+  cropCache.set(key, box);
+  return box;
+}
+
 async function renderPage(index, slotW, slotH) {
   const { page, rotation } = await layoutPage(state.doc, index);
   const base = page.getViewport({ scale: 1, rotation });
-  const scale = Math.min(slotW / base.width, slotH / base.height);
+  const pdfIndex = state.layout?.[index]?.p ?? index;
+  const box = cropping() ? await cropBox(page, rotation, `${pdfIndex}:${rotation}`) : FULL_PAGE;
+  const cropW = box.r - box.l;
+  const cropH = box.b - box.t;
+  // cssW × cssH is the whole page; only the cropped part (viewW × viewH) shows.
+  const scale = Math.min(slotW / (base.width * cropW), slotH / (base.height * cropH));
   const cssW = Math.floor(base.width * scale);
   const cssH = Math.floor(base.height * scale);
+  const viewW = Math.floor(cssW * cropW);
+  const viewH = Math.floor(cssH * cropH);
+  const offX = Math.round(cssW * box.l);
+  const offY = Math.round(cssH * box.t);
 
   let dpr = Math.min(window.devicePixelRatio || 1, 2.5);
   const maxPixels = 12_000_000;
@@ -285,15 +372,21 @@ async function renderPage(index, slotW, slotH) {
   ink.height = Math.floor(cssH * dpr);
   ink.style.width = `${cssW}px`;
   ink.style.height = `${cssH}px`;
+  if (offX || offY) {
+    for (const c of [canvas, ink]) {
+      c.style.left = `${-offX}px`;
+      c.style.top = `${-offY}px`;
+    }
+  }
 
   const el = document.createElement("div");
   el.className = "page";
-  el.style.width = `${cssW}px`;
-  el.style.height = `${cssH}px`;
+  el.style.width = `${viewW}px`;
+  el.style.height = `${viewH}px`;
   el.dataset.index = String(index);
   el.append(canvas, ink);
 
-  const parts = { el, canvas, ink, cssW, cssH, dpr };
+  const parts = { el, canvas, ink, cssW, cssH, viewW, viewH, dpr };
   drawInk({ ...parts, index });
   return parts;
 }
@@ -452,9 +545,11 @@ function takeSnapshot() {
       [inkCanvas, ink.ctx],
     ]) {
       if (!source?.width) continue;
-      const sx = source.width / r.width;
-      const sy = source.height / r.height;
-      target.drawImage(source, (x - r.left) * sx, (y - r.top) * sy, w * sx, h * sy, x, y, w, h);
+      // The canvas can be bigger than the page box when the margins are cropped.
+      const rc = source.getBoundingClientRect();
+      const sx = source.width / rc.width;
+      const sy = source.height / rc.height;
+      target.drawImage(source, (x - rc.left) * sx, (y - rc.top) * sy, w * sx, h * sy, x, y, w, h);
     }
   }
   const overlay = document.createElement("div");
@@ -489,17 +584,22 @@ function halfView(current, nextPage) {
   view.className = "half-view";
   const top = document.createElement("div");
   top.className = "half-clip half-top";
-  top.style.width = `${nextPage.cssW}px`;
-  top.style.height = `${Math.floor(nextPage.cssH / 2)}px`;
+  top.style.width = `${nextPage.viewW}px`;
+  top.style.height = `${Math.floor(nextPage.viewH / 2)}px`;
   top.append(nextPage.el);
   const bottom = document.createElement("div");
   bottom.className = "half-clip half-bottom";
-  bottom.style.width = `${current.cssW}px`;
-  bottom.style.height = `${Math.ceil(current.cssH / 2)}px`;
-  current.el.style.marginTop = `${-Math.floor(current.cssH / 2)}px`;
+  bottom.style.width = `${current.viewW}px`;
+  bottom.style.height = `${Math.ceil(current.viewH / 2)}px`;
+  current.el.style.marginTop = `${-Math.floor(current.viewH / 2)}px`;
   bottom.append(current.el);
   view.append(top, bottom);
   return view;
+}
+
+function applyLayers(layers) {
+  if (typeof layers.current === "string") state.layer = layers.current;
+  if (Array.isArray(layers.hidden)) state.hiddenLayers = new Set(layers.hidden);
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +853,7 @@ function applyZoomFocus() {
 let pinchStart = { zoom: 1, x: 0, y: 0 };
 document.addEventListener("gesturestart", (event) => {
   event.preventDefault();
-  if (!state.doc) return;
+  if (!state.doc || state.locked) return;
   pinching = true;
   abandonForPinch();
   pinchStart = { zoom: state.zoom, x: event.clientX, y: event.clientY, t: Date.now(), still: true };
@@ -791,7 +891,7 @@ function twoFingerTap() {
 const pinchPointers = new Map();
 let pointerPinch = null;
 function trackPinch(event, phase) {
-  if (event.pointerType !== "touch" || "ongesturestart" in window) return;
+  if (event.pointerType !== "touch" || "ongesturestart" in window || state.locked) return;
   if (phase === "end") {
     pinchPointers.delete(event.pointerId);
     if (pointerPinch && pinchPointers.size < 2) {
@@ -845,7 +945,7 @@ function drawInk(entry) {
   const ctx = ink.getContext("2d");
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, ink.width, ink.height);
-  for (const item of state.annotations[index] ?? []) drawMarking(ctx, item, ink, cssW * dpr);
+  for (const item of state.annotations[index] ?? []) if (shownItem(item)) drawMarking(ctx, item, ink, cssW * dpr);
 }
 
 function drawMarking(ctx, item, ink, pageWidthPx) {
@@ -1116,7 +1216,7 @@ function entryForElement(el) {
 }
 
 function normalizedPoint(entry, event) {
-  const rect = entry.el.getBoundingClientRect();
+  const rect = entry.ink.getBoundingClientRect();
   return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height];
 }
 
@@ -1188,7 +1288,7 @@ function eraseAt(entry, x, y) {
   if (!items?.length) return false;
   const aspect = entry.cssH / entry.cssW;
   const reach = (state.tool.size ?? 12) / 1000;
-  const kept = items.filter((item) => distanceTo(item, x, y, aspect) > reach);
+  const kept = items.filter((item) => !editable(item) || distanceTo(item, x, y, aspect) > reach);
   if (kept.length === items.length) return false;
   if (!entry.erased) {
     pushHistory(entry.index);
@@ -1205,7 +1305,7 @@ eraserRing.id = "eraser-ring";
 document.body.append(eraserRing);
 
 function showEraserRing(entry, event) {
-  const diameter = 2 * ((state.tool.size ?? 12) / 1000) * entry.el.getBoundingClientRect().width;
+  const diameter = 2 * ((state.tool.size ?? 12) / 1000) * entry.ink.getBoundingClientRect().width;
   eraserRing.style.width = eraserRing.style.height = `${diameter}px`;
   eraserRing.style.transform = `translate(${event.clientX - diameter / 2}px, ${event.clientY - diameter / 2}px)`;
   eraserRing.style.display = "block";
@@ -1272,7 +1372,7 @@ stage.addEventListener("pointerdown", (event) => {
   }
 
   if (!state.annotating) {
-    if (pen && state.pencilStartsMarkup) {
+    if (pen && state.pencilStartsMarkup && !state.locked) {
       // Wait to see whether the Pencil taps (turn the page, like a finger) or writes (start markup).
       const entry = entryForElement(event.target);
       gesture = {
@@ -1370,7 +1470,7 @@ function startMarking(event, entry, x, y) {
 
   if (tool.mode === "sign" && HAIRPINS.has(tool.sign)) {
     // A new hairpin stretches from where the finger lands to where it lifts.
-    const sign = { t: "sign", k: tool.sign, x: round4(x), y: round4(y), h: tool.size, c: tool.color };
+    const sign = tagLayer({ t: "sign", k: tool.sign, x: round4(x), y: round4(y), h: tool.size, c: tool.color });
     if (tool.opening) sign.g = tool.opening;
     pushHistory(entry.index);
     (state.annotations[entry.index] ??= []).push(sign);
@@ -1382,7 +1482,7 @@ function startMarking(event, entry, x, y) {
   }
 
   if (tool.mode === "sign") {
-    const sign = { t: "sign", k: tool.sign, x: round4(x), y: round4(y), h: tool.size, c: tool.color };
+    const sign = tagLayer({ t: "sign", k: tool.sign, x: round4(x), y: round4(y), h: tool.size, c: tool.color });
     if (tool.thickness) sign.b = tool.thickness;
     pushHistory(entry.index);
     (state.annotations[entry.index] ??= []).push(sign);
@@ -1391,7 +1491,7 @@ function startMarking(event, entry, x, y) {
     return;
   }
 
-  const stroke = { c: tool.color, w: tool.width, p: [round4(x), round4(y)] };
+  const stroke = tagLayer({ c: tool.color, w: tool.width, p: [round4(x), round4(y)] });
   if ((tool.opacity ?? 1) < 1) stroke.o = tool.opacity;
   if (tool.shape && tool.shape !== "round") stroke.s = tool.shape;
   pushHistory(entry.index);
@@ -1576,7 +1676,7 @@ function grabHairpin(entry, x, y) {
   const aspect = entry.cssH / entry.cssW;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i];
-    if (!isHairpin(item)) continue;
+    if (!isHairpin(item) || !editable(item)) continue;
     const half = hairpinHalf(item);
     const reach = Math.max(0.022, (item.h / 1000) * 0.7);
     const dy = (item.y - y) * aspect;
@@ -1595,11 +1695,11 @@ function grabHairpin(entry, x, y) {
 }
 
 /** The topmost marking of a type near a point on a page, or -1. */
-function hitItem(entry, x, y, type) {
+function hitItem(entry, x, y, type, usable = editable) {
   const items = state.annotations[entry.index] ?? [];
   const aspect = entry.cssH / entry.cssW;
   for (let i = items.length - 1; i >= 0; i--) {
-    if (items[i].t === type && distanceTo(items[i], x, y, aspect) < 0.015) return i;
+    if (items[i].t === type && usable(items[i]) && distanceTo(items[i], x, y, aspect) < 0.015) return i;
   }
   return -1;
 }
@@ -1618,8 +1718,8 @@ function hideLinkBack() {
 function followLinkAt(clientX, clientY) {
   const entry = entryForElement(document.elementFromPoint(clientX, clientY));
   if (!entry) return false;
-  const rect = entry.el.getBoundingClientRect();
-  const index = hitItem(entry, (clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, "link");
+  const rect = entry.ink.getBoundingClientRect();
+  const index = hitItem(entry, (clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, "link", shownItem);
   if (index < 0) return false;
   const to = state.annotations[entry.index][index].to;
   if (to < 0 || to >= state.numPages) return false;
@@ -1661,9 +1761,13 @@ const LOCAL_ACTIONS = {
 };
 
 /** Runs the action set for a gesture. Swipes turn whole pages (never half pages). */
+/** What still works with the performance lock on. */
+const LOCKED_ACTIONS = new Set(["nextPage", "prevPage", "firstPage", "lastPage"]);
+
 function runShortcut(gestureName, fromSwipe = false) {
   const action = state.shortcuts[gestureName] ?? "none";
   if (action === "none" || !state.doc) return;
+  if (state.locked && !LOCKED_ACTIONS.has(action)) return;
   if (fromSwipe && (action === "nextPage" || action === "prevPage")) return turnPage(action === "nextPage" ? 1 : -1);
   const local = LOCAL_ACTIONS[action];
   if (local) return local();
@@ -1732,15 +1836,16 @@ document.addEventListener("visibilitychange", () => {
 stage.addEventListener("pointercancel", (event) => endGesture(event, true));
 
 // Bluetooth page-turn pedals behave like a keyboard sending arrow / page keys.
+// Settings → Page-Turn Pedal: forward keys turn forward ("pages"), the other way ("swapped"), or
+// nothing ("off").
 document.addEventListener("keydown", (event) => {
-  if (event.repeat || !state.doc) return;
-  if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(event.key)) {
-    event.preventDefault();
-    next();
-  } else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key)) {
-    event.preventDefault();
-    prev();
-  }
+  if (event.repeat || !state.doc || state.keys === "off") return;
+  const forward = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(event.key);
+  const back = ["ArrowLeft", "ArrowUp", "PageUp"].includes(event.key);
+  if (!forward && !back) return;
+  event.preventDefault();
+  if (forward !== (state.keys === "swapped")) next();
+  else prev();
 });
 
 let resizeTimer = null;
@@ -1950,6 +2055,9 @@ window.viewer = {
       ? options.layout.filter((e) => e && e.p >= 0 && e.p < state.doc.numPages)
       : [];
     state.layout = layout.length ? layout : null;
+    cropCache.clear();
+    if ("crop" in options) state.crop = !!options.crop;
+    if (options.layers) applyLayers(options.layers);
     // Opening again (e.g. after the pages were edited): drop pictures of the old pages.
     for (const entry of cache.values()) entry.ready.then(() => releaseEntry(entry)).catch(() => {});
     cache.clear();
@@ -1972,6 +2080,38 @@ window.viewer = {
     post("loaded", { numPages: state.numPages });
     document.body.focus();
     show();
+  },
+  /** Marking layers: { current: id, hidden: [ids] }. */
+  setLayers(layers) {
+    applyLayers(layers);
+    for (const entry of cache.values()) drawInk(entry);
+  },
+  /** Removes every marking on a layer (when the layer is deleted). Can be undone page by page. */
+  removeLayer(id) {
+    for (const [page, items] of Object.entries(state.annotations)) {
+      if (!items.some((item) => layerOf(item) === id)) continue;
+      pushHistory(Number(page));
+      state.annotations[page] = items.filter((item) => layerOf(item) !== id);
+      redrawPage(Number(page));
+    }
+    annotationsChanged();
+  },
+  /** Performance lock: only page turns and jump links work. */
+  setLocked(locked) {
+    state.locked = !!locked;
+    if (state.locked) setZoom(1);
+  },
+  /** Page by page: crop the white margins. */
+  setCrop(crop) {
+    if (state.crop === !!crop) return;
+    state.crop = !!crop;
+    for (const entry of cache.values()) releaseEntry(entry);
+    cache.clear();
+    show();
+  },
+  /** Keyboard / page-turn pedal: "pages", "swapped" or "off". */
+  setKeys(mode) {
+    state.keys = mode === "swapped" || mode === "off" ? mode : "pages";
   },
   /** Display settings: { mode: "paged" | "scroll", fit: "page" | "width", twoUp, dark }. */
   setOptions(options) {
@@ -2147,14 +2287,16 @@ window.viewer = {
     const words = String(text ?? "").replace(/\s+$/, "");
     if (!words.trim()) return;
     pushHistory(page);
-    (state.annotations[page] ??= []).push({
-      t: "text",
-      s: words,
-      x: round4(x),
-      y: round4(y),
-      h: state.tool.size ?? 22,
-      c: state.tool.color ?? "#111111",
-    });
+    (state.annotations[page] ??= []).push(
+      tagLayer({
+        t: "text",
+        s: words,
+        x: round4(x),
+        y: round4(y),
+        h: state.tool.size ?? 22,
+        c: state.tool.color ?? "#111111",
+      })
+    );
     redrawPage(page);
     annotationsChanged();
   },
@@ -2181,7 +2323,7 @@ window.viewer = {
   addLink(page, x, y, to) {
     if (!(to >= 0 && to < state.numPages)) return;
     pushHistory(page);
-    (state.annotations[page] ??= []).push({ t: "link", to, x: round4(x), y: round4(y), h: 34 });
+    (state.annotations[page] ??= []).push(tagLayer({ t: "link", to, x: round4(x), y: round4(y), h: 34 }));
     redrawPage(page);
     annotationsChanged();
   },
@@ -2200,7 +2342,8 @@ window.viewer = {
    * as JPEGs for a shareable PDF. Jump links are left out (they only work in the app).
    * Sends "exportStart", one "exportPage" per page, then "exportDone". Leaves the reader alone.
    */
-  async exportPdf(id, base64, { layout = null, annotations = {}, dpi = 200, quality = 0.85, maxPixels = 3000 } = {}) {
+  async exportPdf(id, base64, { layout = null, annotations = {}, hiddenLayers = [], dpi = 200, quality = 0.85, maxPixels = 3000 } = {}) {
+    const hidden = new Set(hiddenLayers);
     let doc = null;
     try {
       doc = await loadDocument(base64ToBytes(base64));
@@ -2228,7 +2371,7 @@ window.viewer = {
         await page.render({ canvas, viewport }).promise;
         page.cleanup();
         for (const item of annotations[i] ?? annotations[String(i)] ?? []) {
-          if (item.t !== "link") drawMarking(ctx, item, canvas, canvas.width);
+          if (item.t !== "link" && !hidden.has(item.l ?? "main")) drawMarking(ctx, item, canvas, canvas.width);
         }
         post("exportPage", {
           id,

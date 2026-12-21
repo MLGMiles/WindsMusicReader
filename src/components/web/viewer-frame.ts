@@ -1,5 +1,5 @@
 import { buildImagePdf, base64ToBytes, type ImagePage } from "@/lib/pdf-writer";
-import type { Annotations, PageOrder } from "@/lib/storage";
+import { type Annotations, layersOf, type PageOrder, type ScoreExtras } from "@/lib/storage";
 import { VIEWER_HTML } from "@/viewer/viewer-html.generated";
 
 /**
@@ -53,6 +53,11 @@ export function listenToFrame(
   return () => window.removeEventListener("message", listener);
 }
 
+/** Ids of the layers that are hidden (their markings aren't shown or exported). */
+export function hiddenLayersOf(extras?: ScoreExtras) {
+  return extras ? layersOf(extras).filter((l) => l.hidden).map((l) => l.id) : [];
+}
+
 /** Base64 of a blob, without the data: prefix. */
 export function blobToBase64(blob: Blob) {
   return new Promise<string>((resolve, reject) => {
@@ -72,7 +77,7 @@ export function blobToBase64(blob: Blob) {
  */
 export function exportWithMarkings(
   base64: string,
-  saved: { annotations: Annotations; layout: PageOrder | null },
+  saved: { annotations: Annotations; layout: PageOrder | null; extras?: ScoreExtras },
   onProgress?: (done: number, total: number) => void,
 ) {
   return new Promise<Blob>((resolve, reject) => {
@@ -96,7 +101,11 @@ export function exportWithMarkings(
         switch (message.type) {
           case "ready":
             viewerOf(frame)
-              ?.exportPdf(id, base64, saved)
+              ?.exportPdf(id, base64, {
+                annotations: saved.annotations,
+                layout: saved.layout,
+                hiddenLayers: hiddenLayersOf(saved.extras),
+              })
               .catch((error: unknown) => finish(new Error(String(error))));
             break;
           case "exportStart":

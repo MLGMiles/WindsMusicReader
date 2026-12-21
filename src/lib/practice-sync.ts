@@ -24,11 +24,18 @@ export function practiceDeviceId() {
 export type RemoteNote = { note: string; at: number };
 
 export type PracticeSyncResult = {
-  /** Seconds counted on other devices, by day. */
-  others: Record<string, number>;
+  /** Seconds counted on other devices, by day, with the seconds per score. */
+  others: Record<string, { seconds: number; scores?: Record<string, number> }>;
   /** Notes that are newer on the server than here. */
   notes: Record<string, RemoteNote>;
 };
+
+function roundScores(scores?: Record<string, number>) {
+  if (!scores) return {};
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(scores)) if (n >= 1) out[id] = Math.round(n);
+  return out;
+}
 
 /** Seconds already sent for each day, so unchanged days aren't sent again. */
 const sent = new Map<string, number>();
@@ -53,22 +60,43 @@ export async function syncPractice(
       device_id: device,
       day,
       seconds: Math.round(entry.seconds),
+      scores: roundScores(entry.scores),
       updated_at: now,
     }));
   if (timeRows.length) {
-    const { error } = await supabase.from("practice_time").upsert(timeRows);
+    let { error } = await supabase.from("practice_time").upsert(timeRows);
+    // Databases set up before per-piece time (no "scores" column) still get the totals.
+    if (error && /scores/.test(error.message)) {
+      ({ error } = await supabase
+        .from("practice_time")
+        .upsert(timeRows.map(({ scores: _scores, ...row }) => row)));
+    }
     if (error) throw new Error(error.message);
     for (const row of timeRows) sent.set(row.day, row.seconds);
   }
 
-  const { data: time, error: timeError } = await supabase
+  let time: { data: unknown[] | null; error: { message: string } | null } = await supabase
     .from("practice_time")
-    .select("day, seconds")
+    .select("day, seconds, scores")
     .neq("device_id", device);
-  if (timeError) throw new Error(timeError.message);
-  const others: Record<string, number> = {};
-  for (const row of (time ?? []) as { day: string; seconds: number }[]) {
-    others[row.day] = (others[row.day] ?? 0) + row.seconds;
+  if (time.error && /scores/.test(time.error.message)) {
+    time = await supabase
+      .from("practice_time")
+      .select("day, seconds")
+      .neq("device_id", device);
+  }
+  if (time.error) throw new Error(time.error.message);
+  const others: PracticeSyncResult["others"] = {};
+  for (const row of (time.data ?? []) as {
+    day: string;
+    seconds: number;
+    scores?: Record<string, number> | null;
+  }[]) {
+    const day = (others[row.day] ??= { seconds: 0 });
+    day.seconds += row.seconds;
+    for (const [id, n] of Object.entries(row.scores ?? {})) {
+      day.scores = { ...day.scores, [id]: (day.scores?.[id] ?? 0) + n };
+    }
   }
 
   const { data: noteRows, error: noteError } = await supabase

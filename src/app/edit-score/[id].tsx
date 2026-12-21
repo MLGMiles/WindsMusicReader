@@ -22,6 +22,13 @@ export default function EditScoreScreen() {
   const library = useLibrary();
   const score = library.getScore(id);
   const [title, setTitle] = useState(score?.title ?? "");
+  const [composer, setComposer] = useState(score?.composer ?? "");
+  const [tags, setTags] = useState<string[]>(score?.tags ?? []);
+  const [newTag, setNewTag] = useState("");
+  // Tags used anywhere in the library, to pick from.
+  const knownTags = [
+    ...new Set([...library.scores.flatMap((s) => s.tags ?? []), ...tags]),
+  ].sort((a, b) => a.localeCompare(b));
 
   if (!score) {
     return (
@@ -41,6 +48,12 @@ export default function EditScoreScreen() {
     const trimmed = title.trim();
     if (trimmed && trimmed !== score.title)
       library.renameScore(score.id, trimmed);
+    const allTags = newTag.trim() ? [...new Set([...tags, newTag.trim()])] : tags;
+    const sameTags =
+      allTags.length === (score.tags ?? []).length &&
+      allTags.every((t) => score.tags?.includes(t));
+    if (composer.trim() !== (score.composer ?? "") || !sameTags)
+      library.setScoreMeta(score.id, { composer, tags: allTags });
     router.back();
   };
 
@@ -97,6 +110,58 @@ export default function EditScoreScreen() {
           />
         </View>
 
+        <Text style={styles.sectionTitle}>COMPOSER</Text>
+        <View style={styles.group}>
+          <TextInput
+            value={composer}
+            onChangeText={setComposer}
+            placeholder="Composer or arranger"
+            placeholderTextColor={Color.ios.placeholderText}
+            style={styles.input}
+            clearButtonMode="while-editing"
+            autoCapitalize="words"
+            accessibilityLabel="Composer"
+          />
+        </View>
+
+        <Text style={styles.sectionTitle}>TAGS</Text>
+        <View style={[styles.group, styles.tagBox]}>
+          {knownTags.map((tag) => {
+            const on = tags.includes(tag);
+            return (
+              <Pressable
+                key={tag}
+                onPress={() =>
+                  setTags((current) =>
+                    on ? current.filter((t) => t !== tag) : [...current, tag],
+                  )
+                }
+                accessibilityState={{ selected: on }}
+                style={[styles.tag, on && styles.tagOn]}
+              >
+                <Text style={[styles.tagText, on && styles.tagTextOn]}>
+                  {on ? `✓ ${tag}` : tag}
+                </Text>
+              </Pressable>
+            );
+          })}
+          <TextInput
+            value={newTag}
+            onChangeText={setNewTag}
+            placeholder="New tag, e.g. Band, Solo, Etudes"
+            placeholderTextColor={Color.ios.placeholderText}
+            style={styles.tagInput}
+            autoCapitalize="words"
+            returnKeyType="done"
+            onSubmitEditing={() => {
+              const tag = newTag.trim();
+              if (tag) setTags((current) => [...new Set([...current, tag])]);
+              setNewTag("");
+            }}
+            accessibilityLabel="New tag"
+          />
+        </View>
+
         <Text style={styles.sectionTitle}>THUMBNAIL</Text>
         <View style={styles.group}>
           <View style={styles.row}>
@@ -147,8 +212,9 @@ export default function EditScoreScreen() {
           ) : null}
         </View>
         <Text style={styles.footer}>
-          The title syncs to your other devices. The thumbnail is saved on this
-          device only.
+          The title, composer and tags sync to your other devices. The
+          thumbnail is saved on this device only. Filter the library by
+          composer or tag with the Filter button.
         </Text>
       </ScrollView>
       <Stack.Screen options={{ title: "Edit Score" }} />
@@ -262,6 +328,27 @@ const styles = StyleSheet.create({
     width: StyleSheet.hairlineWidth,
     height: 18,
     backgroundColor: Color.ios.separator,
+  },
+  tagBox: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    padding: 12,
+  },
+  tag: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: Color.ios.tertiarySystemFill,
+  },
+  tagOn: { backgroundColor: Color.ios.systemBlue },
+  tagText: { fontSize: 15, color: Color.ios.label },
+  tagTextOn: { color: "#fff", fontWeight: "600" },
+  tagInput: {
+    minWidth: "100%",
+    minHeight: 40,
+    fontSize: 16,
+    color: Color.ios.label,
   },
   pressed: { opacity: 0.5 },
   disabled: { opacity: 0.3 },

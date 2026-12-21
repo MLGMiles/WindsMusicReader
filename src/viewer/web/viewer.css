@@ -58,6 +58,8 @@ body {
   position: relative;
   background: #fff;
   flex: none;
+  /* Cropped margins: the page's canvases are bigger than the box and shifted. */
+  overflow: hidden;
 }
 
 /* Dark pages: invert the printed music only, so markings keep their colors. */

@@ -16,7 +16,8 @@ import * as Clipboard from "expo-clipboard";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import { Color, router, Stack } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as Sharing from "expo-sharing";
 import { Alert, Platform } from "react-native";
 
 import { SyncProgressBar } from "@/components/sync-progress";
@@ -25,6 +26,9 @@ import {
   TUNER_KEY_INSTRUMENTS,
   TUNER_KEY_MENU,
 } from "@/components/tool-panels";
+import { makeBackup, readBackup } from "@/lib/backup";
+import { usePractice } from "@/lib/practice-context";
+import { deleteAllRecordings, loadRecordings, recordingFile } from "@/lib/recordings";
 import { BUILT_IN_SOUNDS } from "@/lib/storage";
 import { MAX_SOUND_SECONDS, useTools } from "@/lib/tools-context";
 import { useLibrary } from "@/lib/library-context";
@@ -35,6 +39,7 @@ import type {
   MetronomeControl,
   PageFit,
   PageLayout,
+  PedalKeys,
   ReaderMode,
   ThemeSetting,
   ThumbnailSize,
@@ -970,6 +975,159 @@ function SyncSection() {
   );
 }
 
+const PEDAL_LABELS: Record<PedalKeys, string> = {
+  pages: "Turn Pages",
+  swapped: "Turn Pages (Reversed)",
+  off: "Off",
+};
+
+function PedalSection() {
+  const library = useLibrary();
+  return (
+    <FieldGroup.Section title="Page-Turn Pedal">
+      <Row alignment="center">
+        <Text>Pedal & Keyboard</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.pedalKeys}
+          onValueChange={(value: PedalKeys) => library.updateSettings({ pedalKeys: value })}
+          appearance="menu"
+          accessibilityLabel="What a page-turn pedal does"
+        >
+          {(Object.keys(PEDAL_LABELS) as PedalKeys[]).map((key) => (
+            <Picker.Item key={key} label={PEDAL_LABELS[key]} value={key} />
+          ))}
+        </Picker>
+      </Row>
+      <Text textStyle={SECONDARY}>
+        {"Bluetooth page-turn pedals (AirTurn, PageFlip, Donner and others) work like a keyboard. Pair the pedal in the Settings app → Bluetooth, set it to arrow-key or page-up/down mode, then open a score.\n\n" +
+          "Right, Down, Page Down, Space and Return go forward; Left, Up and Page Up go back. Reversed swaps them, for pedals set up the other way round. A hardware keyboard works the same way."}
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
+function RecordingsSection() {
+  const [summary, setSummary] = useState<{ count: number; bytes: number } | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    loadRecordings().then((list) => {
+      if (cancelled) return;
+      const bytes = list.reduce((sum, r) => sum + (recordingFile(r).size ?? 0), 0);
+      setSummary({ count: list.length, bytes });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+  return (
+    <FieldGroup.Section title="Recordings">
+      <Text textStyle={SECONDARY}>
+        {"Record yourself while reading: open a score, tap the screen, tap ••• (More) → Record Yourself…, then the red button. Recordings belong to that score; listen back, share or delete them in the same window. They stay on this device (they aren’t synced or included in backups)."}
+      </Text>
+      <Row>
+        <Text>On This Device</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>
+          {summary
+            ? `${summary.count} · ${(summary.bytes / 1_000_000).toFixed(1)} MB`
+            : "…"}
+        </Text>
+      </Row>
+      {summary?.count ? (
+        <Button
+          label="Delete All Recordings…"
+
+          onPress={() =>
+            Alert.alert("Delete all recordings?", "This can’t be undone.", [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete All",
+                style: "destructive",
+                onPress: async () => {
+                  await deleteAllRecordings();
+                  setVersion((v) => v + 1);
+                },
+              },
+            ])
+          }
+        />
+      ) : null}
+    </FieldGroup.Section>
+  );
+}
+
+function BackupSection() {
+  const library = useLibrary();
+  const practice = usePractice();
+  const [status, setStatus] = useState<string | null>(null);
+
+  const backUp = async () => {
+    try {
+      setStatus("Starting…");
+      const file = await makeBackup(
+        { scores: library.scores, setlists: library.setlists },
+        setStatus,
+      );
+      setStatus(null);
+      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing isn’t available.");
+      await Sharing.shareAsync(file.uri, {
+        mimeType: "application/zip",
+        UTI: "public.zip-archive",
+        dialogTitle: file.name,
+      });
+    } catch (error) {
+      setStatus(null);
+      Alert.alert("Backup failed", error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  const restore = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/zip", "public.zip-archive"],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      setStatus("Reading the backup…");
+      const result = await readBackup(
+        picked.assets[0].uri,
+        new Set(library.scores.map((s) => s.id)),
+        setStatus,
+      );
+      library.restoreFromBackup(result.scores, result.setlists);
+      practice.mergeLog(result.practiceLog);
+      setStatus(null);
+      Alert.alert(
+        "Restored",
+        [
+          `${result.scores.length} score${result.scores.length === 1 ? "" : "s"} added.`,
+          result.skipped ? `${result.skipped} already on this device (kept as they are).` : "",
+          "Setlists and the practice log were added too.",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+      );
+    } catch (error) {
+      setStatus(null);
+      Alert.alert("Restore failed", error instanceof Error ? error.message : String(error));
+    }
+  };
+
+  return (
+    <FieldGroup.Section title="Backup">
+      <Button label="Back Up Everything…" onPress={() => void backUp()} />
+      <Button label="Restore from a Backup…" onPress={() => void restore()} />
+      {status ? <Text textStyle={{ color: Color.ios.link }}>{status}</Text> : null}
+      <Text textStyle={SECONDARY}>
+        {"Makes one .zip file with every score’s PDF, your markings, bookmarks, page edits, composers, tags, setlists and practice log. Save it to Files, iCloud Drive or a computer. On a computer, unzip it to get all the PDFs.\n\n" +
+          "Restoring adds the scores this device doesn’t have and leaves the others as they are. Settings and recordings aren’t included."}
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
 /** Every section, by id, in the order the user chose in Reorder. */
 const SECTIONS: Record<SettingsSectionId, () => React.ReactNode> = {
   sync: SyncSection,
@@ -979,6 +1137,9 @@ const SECTIONS: Record<SettingsSectionId, () => React.ReactNode> = {
   animations: AnimationSection,
   shortcuts: ShortcutsSection,
   pencil: PencilSection,
+  pedal: PedalSection,
+  recordings: RecordingsSection,
+  backup: BackupSection,
   metronome: MetronomeSection,
   tuner: TunerSection,
   timer: TimerSection,

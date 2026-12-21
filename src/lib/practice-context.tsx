@@ -13,6 +13,7 @@ import { syncPractice } from "@/lib/practice-sync";
 import {
   dateKey,
   loadPracticeLog,
+  type PracticeDay,
   type PracticeLog,
   savePracticeLog,
 } from "@/lib/storage";
@@ -22,7 +23,31 @@ type PracticeContextValue = {
   loaded: boolean;
   log: PracticeLog;
   setNote: (date: string, note: string) => void;
+  /** The score open in the reader (or null), so time is also counted per piece. */
+  setActiveScore: (scoreId: string | null) => void;
+  /** Adds days from a backup: a day takes the backup's time when it's longer. */
+  mergeLog: (log: PracticeLog) => void;
 };
+
+/** Adds seconds to a day's total and to the open score's. */
+function addTime(day: PracticeDay | undefined, seconds: number, scoreId: string | null): PracticeDay {
+  const scores = { ...day?.scores };
+  if (scoreId) scores[scoreId] = (scores[scoreId] ?? 0) + seconds;
+  return {
+    ...day,
+    seconds: (day?.seconds ?? 0) + seconds,
+    ...(Object.keys(scores).length ? { scores } : {}),
+  };
+}
+
+/** Adds up two sets of per-score seconds. */
+function sumScores(a?: Record<string, number>, b?: Record<string, number>) {
+  if (!a) return b;
+  if (!b) return a;
+  const out = { ...a };
+  for (const [id, n] of Object.entries(b)) out[id] = (out[id] ?? 0) + n;
+  return out;
+}
 
 const PracticeContext = createContext<PracticeContextValue | null>(null);
 
@@ -39,7 +64,13 @@ const SYNC_MS = 120_000;
 export function PracticeProvider({ children }: { children: ReactNode }) {
   const [log, setLog] = useState<PracticeLog>({});
   /** Seconds counted on other devices, by day (from the last sync). */
-  const [others, setOthers] = useState<Record<string, number>>({});
+  const [others, setOthers] = useState<
+    Record<string, { seconds: number; scores?: Record<string, number> }>
+  >({});
+  /** The score open in the reader. */
+  const activeScore = useRef<string | null>(null);
+  /** Counts the time so far (to the score that was open) before the open score changes. */
+  const flushElapsed = useRef<() => void>(() => {});
   const [userId, setUserId] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const latest = useRef<PracticeLog>({});
@@ -73,6 +104,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         merged[date] = {
           ...merged[date],
           seconds: (merged[date]?.seconds ?? 0) + day.seconds,
+          scores: sumScores(merged[date]?.scores, day.scores),
         };
       }
       fileRead.current = true;
@@ -95,14 +127,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       since = now;
       if (seconds <= 0) return;
       const today = dateKey(new Date(now));
+      const scoreId = activeScore.current;
       updateRef.current((current) => ({
         ...current,
-        [today]: {
-          ...current[today],
-          seconds: (current[today]?.seconds ?? 0) + seconds,
-        },
+        [today]: addTime(current[today], seconds, scoreId),
       }));
     };
+    flushElapsed.current = addElapsed;
     const timer = setInterval(addElapsed, TICK_MS);
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -151,6 +182,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
             const next = { ...current };
             for (const [date, remote] of incoming) {
               next[date] = {
+                ...current[date],
                 seconds: current[date]?.seconds ?? 0,
                 note: remote.note || undefined,
                 noteAt: remote.at,
@@ -178,10 +210,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const shown = useMemo(() => {
     if (!userId) return log;
     const merged: PracticeLog = { ...log };
-    for (const [date, seconds] of Object.entries(others)) {
+    for (const [date, other] of Object.entries(others)) {
       merged[date] = {
         ...merged[date],
-        seconds: (merged[date]?.seconds ?? 0) + seconds,
+        seconds: (merged[date]?.seconds ?? 0) + other.seconds,
+        scores: sumScores(merged[date]?.scores, other.scores),
       };
     }
     return merged;
@@ -195,11 +228,32 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         updateRef.current((current) => ({
           ...current,
           [date]: {
+            ...current[date],
             seconds: current[date]?.seconds ?? 0,
             note: note || undefined,
             noteAt: Date.now(),
           },
         })),
+      mergeLog: (incoming) =>
+        updateRef.current((current) => {
+          const next = { ...current };
+          for (const [date, day] of Object.entries(incoming)) {
+            const here = current[date];
+            next[date] = {
+              ...(day.seconds > (here?.seconds ?? 0) ? day : here),
+              seconds: Math.max(day.seconds, here?.seconds ?? 0),
+              ...(here?.note || day.note
+                ? { note: here?.note || day.note, noteAt: here?.note ? here.noteAt : day.noteAt }
+                : {}),
+            };
+          }
+          return next;
+        }),
+      setActiveScore: (scoreId) => {
+        if (activeScore.current === scoreId) return;
+        flushElapsed.current();
+        activeScore.current = scoreId;
+      },
     }),
     [loaded, shown],
   );

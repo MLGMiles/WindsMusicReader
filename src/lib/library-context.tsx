@@ -43,6 +43,8 @@ type LibraryContextValue = {
   /** Gives a just-imported score its chosen name. */
   nameScore: (id: string, title: string) => void;
   renameScore: (id: string, title: string) => void;
+  /** Composer and tags (synced). */
+  setScoreMeta: (id: string, meta: { composer?: string; tags?: string[] }) => void;
   deleteScore: (id: string) => void;
   /** Reading position: synced across devices. */
   setLastPage: (id: string, lastPage: number) => void;
@@ -72,6 +74,8 @@ type LibraryContextValue = {
   renameSetlist: (id: string, name: string) => void;
   deleteSetlist: (id: string) => void;
   setSetlistScores: (id: string, scoreIds: string[]) => void;
+  /** Adds scores and setlists from a backup (their files are already in place). */
+  restoreFromBackup: (scores: Score[], setlists: Setlist[]) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   /** For the sync engine: current data and a way to apply remote changes. */
   sync: {
@@ -185,6 +189,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       addScoreFile,
       renameScore: (id, title) =>
         patchScore(id, { title, updatedAt: Date.now() }),
+      setScoreMeta: (id, meta) =>
+        patchScore(id, {
+          composer: meta.composer?.trim() || undefined,
+          tags: meta.tags?.length ? meta.tags : undefined,
+          metaUpdatedAt: Date.now(),
+        }),
       markOpened: (id) => patchScore(id, { openedAt: Date.now() }, false),
       nameScore: (id, title) =>
         patchScore(id, { title, needsName: false, updatedAt: Date.now() }),
@@ -233,6 +243,37 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           },
           false,
         );
+      },
+      restoreFromBackup: (scores, setlists) => {
+        const now = Date.now();
+        mutate((d) => {
+          const haveScores = new Set(d.scores.map((s) => s.id));
+          const haveSetlists = new Set(d.setlists.map((s) => s.id));
+          const deleted = { ...d.deleted };
+          for (const s of scores) delete deleted[`score:${s.id}`];
+          for (const l of setlists) delete deleted[`setlist:${l.id}`];
+          return {
+            ...d,
+            deleted,
+            // Newer than any deletion on another device, so sync brings them back everywhere.
+            scores: [
+              ...scores
+                .filter((s) => !haveScores.has(s.id))
+                .map((s) => ({
+                  ...s,
+                  updatedAt: now,
+                  annotationsUpdatedAt: s.annotationsUpdatedAt ? now : s.annotationsUpdatedAt,
+                })),
+              ...d.scores,
+            ],
+            setlists: [
+              ...setlists
+                .filter((l) => !haveSetlists.has(l.id))
+                .map((l) => ({ ...l, updatedAt: now })),
+              ...d.setlists,
+            ],
+          };
+        });
       },
       createSetlist: (name) => {
         const id = newId();

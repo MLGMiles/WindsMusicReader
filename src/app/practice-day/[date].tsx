@@ -2,6 +2,7 @@ import { Color, router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { useLibrary } from "@/lib/library-context";
 import { formatDuration, usePractice } from "@/lib/practice-context";
 
 /** One day of the practice log: time the app was open, and a note to edit. */
@@ -9,6 +10,16 @@ export default function PracticeDayScreen() {
   const { date } = useLocalSearchParams<{ date: string }>();
   const practice = usePractice();
   const entry = practice.log[date];
+  const library = useLibrary();
+  // Time with each score open, longest first.
+  const pieces = Object.entries(entry?.scores ?? {})
+    .filter(([, seconds]) => seconds >= 30)
+    .map(([id, seconds]) => ({
+      id,
+      seconds,
+      title: library.getScore(id)?.title ?? "A deleted score",
+    }))
+    .sort((a, b) => b.seconds - a.seconds);
   const [note, setNote] = useState(entry?.note ?? "");
 
   const [year, month, day] = date.split("-").map(Number);
@@ -46,6 +57,23 @@ export default function PracticeDayScreen() {
           <Text style={styles.label}>Time in the app</Text>
           <Text style={styles.time}>{formatDuration(entry?.seconds ?? 0)}</Text>
         </View>
+        {pieces.length ? (
+          <>
+            <Text style={styles.sectionTitle}>PIECES</Text>
+            <View style={[styles.card, { gap: 10 }]}>
+              {pieces.map((piece) => (
+                <View key={piece.id} style={styles.pieceRow}>
+                  <Text style={styles.pieceTitle} numberOfLines={2}>
+                    {piece.title}
+                  </Text>
+                  <Text style={styles.pieceTime}>
+                    {formatDuration(piece.seconds)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
         <Text style={styles.sectionTitle}>NOTES</Text>
         <TextInput
           value={note}
@@ -76,6 +104,13 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: "700",
     color: Color.ios.label,
+    fontVariant: ["tabular-nums"],
+  },
+  pieceRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  pieceTitle: { flex: 1, fontSize: 16, color: Color.ios.label },
+  pieceTime: {
+    fontSize: 15,
+    color: Color.ios.secondaryLabel,
     fontVariant: ["tabular-nums"],
   },
   sectionTitle: {

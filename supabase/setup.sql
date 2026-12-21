@@ -140,3 +140,43 @@ create policy "Own practice notes" on public.practice_notes
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+
+-- Practice time per piece: seconds with each score open, by score id ({"<score id>": 120}).
+alter table public.practice_time add column if not exists scores jsonb not null default '{}'::jsonb;
+
+-- Composer and tags of each score: {"composer": "...", "tags": ["Band"], "at": <ms changed>}.
+alter table public.scores add column if not exists meta jsonb;
+
+-- Setlists shared with bandmates. The owner creates and deletes their shares; anyone with a
+-- code (signed in or not) reads one share through get_shared_setlist, so shares can't be listed.
+-- Each score in `scores` carries a time-limited download link made by the owner.
+create table if not exists public.shared_setlists (
+  code text primary key,
+  owner uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null,
+  scores jsonb not null default '[]'::jsonb,
+  created_at bigint not null default 0,
+  expires_at bigint not null default 0
+);
+alter table public.shared_setlists enable row level security;
+grant select, insert, update, delete on public.shared_setlists to authenticated;
+drop policy if exists "Own shared setlists" on public.shared_setlists;
+create policy "Own shared setlists" on public.shared_setlists
+  for all to authenticated
+  using (owner = (select auth.uid()))
+  with check (owner = (select auth.uid()));
+
+create or replace function public.get_shared_setlist(share_code text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object('name', s.name, 'scores', s.scores, 'expires_at', s.expires_at)
+  from public.shared_setlists s
+  where s.code = upper(share_code)
+    and s.expires_at > (extract(epoch from now()) * 1000)::bigint;
+$$;
+revoke all on function public.get_shared_setlist(text) from public;
+grant execute on function public.get_shared_setlist(text) to anon, authenticated;

@@ -42,7 +42,11 @@ type RemoteScore = {
   deleted: boolean;
   /** Uploaded from a computer and not named yet (see supabase/setup.sql). */
   needs_name?: boolean;
+  /** Composer and tags, with when they last changed (see supabase/setup.sql). */
+  meta?: RemoteMeta | null;
 };
+
+type RemoteMeta = { composer?: string; tags?: string[]; at: number };
 
 type RemoteSetlist = {
   id: string;
@@ -211,7 +215,7 @@ async function uploadPdf(
  * redraws the pages at a lower resolution. The original on this device is not changed.
  * Returns "uploaded", "compressed" or "tooLarge".
  */
-async function uploadScore(
+export async function uploadScore(
   userId: string,
   score: Score,
   onProgress: (message: string, fraction: number) => void,
@@ -300,6 +304,16 @@ async function upsertGrouped(
 
 /** Whether the database has the needs_name column (added later; older setups don't). */
 let hasNeedsName = false;
+/** Whether the database has the meta column (composer and tags). */
+let hasMeta = false;
+
+function metaOf(score: Score): RemoteMeta {
+  return {
+    ...(score.composer ? { composer: score.composer } : {}),
+    ...(score.tags?.length ? { tags: score.tags } : {}),
+    at: score.metaUpdatedAt ?? 0,
+  };
+}
 
 function toRemoteScore(score: Score) {
   return {
@@ -314,6 +328,7 @@ function toRemoteScore(score: Score) {
     ...(hasNeedsName
       ? { needs_name: !!(score.fromComputer && score.needsName) }
       : {}),
+    ...(hasMeta ? { meta: metaOf(score) } : {}),
   };
 }
 
@@ -321,6 +336,15 @@ const SCORE_COLUMNS =
   "id,title,added_at,page_count,last_page,updated_at,annotations_updated_at,deleted";
 
 async function fetchRemoteScores(): Promise<RemoteScore[]> {
+  const withMeta = await supabase!
+    .from("scores")
+    .select(`${SCORE_COLUMNS},needs_name,meta`);
+  if (!withMeta.error) {
+    hasNeedsName = true;
+    hasMeta = true;
+    return withMeta.data as RemoteScore[];
+  }
+  hasMeta = false;
   const withName = await supabase!
     .from("scores")
     .select(`${SCORE_COLUMNS},needs_name`);
@@ -610,6 +634,13 @@ export async function runSync(
         lastPage: remote.last_page,
         updatedAt: remote.updated_at,
         annotationsUpdatedAt: remote.annotations_updated_at,
+        ...(remote.meta
+          ? {
+              composer: remote.meta.composer,
+              tags: remote.meta.tags,
+              metaUpdatedAt: remote.meta.at,
+            }
+          : {}),
         // Uploaded from a computer: the app asks for a name (suggesting one from the score).
         ...(remote.needs_name ? { needsName: true, fromComputer: true } : {}),
       });
@@ -646,6 +677,28 @@ export async function runSync(
           })),
         annotations: await loadAnnotations(local.id),
         annotations_updated_at: localMarks,
+      };
+    }
+    // Composer and tags: the newer side wins.
+    const remoteMetaAt = remote.meta?.at ?? 0;
+    const localMetaAt = local.metaUpdatedAt ?? 0;
+    if (hasMeta && remoteMetaAt > localMetaAt) {
+      Object.assign(patch, {
+        composer: remote.meta?.composer,
+        tags: remote.meta?.tags,
+        metaUpdatedAt: remoteMetaAt,
+      });
+      if (push) push.meta = remote.meta;
+    } else if (hasMeta && localMetaAt > remoteMetaAt) {
+      push = {
+        ...(push ??
+          toRemoteScore({
+            ...local,
+            updatedAt: remote.updated_at,
+            title: remote.title,
+            lastPage: remote.last_page,
+          })),
+        meta: metaOf(local),
       };
     }
     if (Object.keys(patch).length) {

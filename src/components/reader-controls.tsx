@@ -1,8 +1,9 @@
 import { Host, Slider } from "@expo/ui";
 import type { SFSymbol } from "expo-symbols";
 import { SymbolView } from "expo-symbols";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import {
+  Alert,
   Pressable,
   StyleSheet,
   Text,
@@ -13,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ColorWell } from "@/components/color-well";
 import {
+  type MarkingLayer,
   type MarkupSettings,
   type PenShape,
   type SignKind,
@@ -97,7 +99,10 @@ type TopBarProps = {
   /** The drone is sounding (shown even when its window is closed). */
   droneRunning: boolean;
   onDrone: () => void;
-  onSettings: () => void;
+  /** The More menu: bookmarks, record, crop, performance lock, settings. */
+  onMore: () => void;
+  /** Something in the More menu is on (recording window open, margins cropped). */
+  moreActive?: boolean;
   onShare: () => void;
 };
 
@@ -157,7 +162,12 @@ export function ReaderTopBar(props: TopBarProps) {
         active={props.annotating}
         onPress={props.onToggleAnnotate}
       />
-      <RoundButton icon="gearshape" label="Settings" onPress={props.onSettings} />
+      <RoundButton
+        icon="ellipsis"
+        label="More: bookmarks, record, crop margins, performance lock, settings"
+        active={props.moreActive}
+        onPress={props.onMore}
+      />
     </>
   ) : null;
   return (
@@ -333,7 +343,17 @@ const SHAPES: { value: PenShape; label: string }[] = [
   { value: "line", label: "Line" },
 ];
 
+export type LayerActions = {
+  layers: MarkingLayer[];
+  current: string;
+  onSelect: (id: string) => void;
+  onToggle: (id: string) => void;
+  onAdd: () => void;
+  onEdit: (id: string) => void;
+};
+
 type ToolbarProps = {
+  layers: LayerActions;
   tool: ToolKind;
   markup: MarkupSettings;
   canUndo: boolean;
@@ -346,15 +366,28 @@ type ToolbarProps = {
 };
 
 export function AnnotationToolbar(props: ToolbarProps) {
-  const { tool, markup, onSelect, onChange } = props;
+  const { tool, markup, onSelect, onChange, layers } = props;
   const insets = useSafeAreaInsets();
+  const [layersOpen, setLayersOpen] = useState(false);
+  const currentLayer =
+    layers.layers.find((l) => l.id === layers.current) ?? layers.layers[0];
   return (
     <View
       style={[styles.toolbarWrap, { paddingBottom: insets.bottom + 10 }]}
       pointerEvents="box-none"
     >
       <View style={styles.options}>
-        <ToolOptions tool={tool} markup={markup} onChange={onChange} />
+        <Chip
+          label={`${layersOpen ? "▾" : "▸"} Layer: ${currentLayer?.name ?? "Main"}`}
+          active={layersOpen}
+          accessibilityLabel="Marking layers"
+          onPress={() => setLayersOpen((open) => !open)}
+        />
+        {layersOpen ? (
+          <LayersPanel {...layers} />
+        ) : (
+          <ToolOptions tool={tool} markup={markup} onChange={onChange} />
+        )}
       </View>
       <View style={styles.toolbar}>
         <ToolButton
@@ -680,6 +713,65 @@ function ToolOptions({
   }
 }
 
+/**
+ * Marking layers: tap one to draw on it, the eye shows or hides it, hold one to rename or
+ * delete it. New markings go on the selected layer; the eraser only erases that layer.
+ */
+function LayersPanel({ layers, current, onSelect, onToggle, onAdd, onEdit }: LayerActions) {
+  return (
+    <View style={styles.layerList}>
+      {layers.map((layer) => (
+        <View key={layer.id} style={styles.layerItem}>
+          <Pressable
+            onPress={() => onSelect(layer.id)}
+            onLongPress={() => onEdit(layer.id)}
+            accessibilityLabel={`Draw on ${layer.name}`}
+            accessibilityState={{ selected: layer.id === current }}
+            style={({ pressed }) => [
+              styles.chip,
+              layer.id === current && styles.chipActive,
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <Text
+              style={[styles.chipText, layer.id === current && styles.chipTextActive]}
+            >
+              {layer.name}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onToggle(layer.id)}
+            hitSlop={6}
+            accessibilityLabel={layer.hidden ? `Show ${layer.name}` : `Hide ${layer.name}`}
+          >
+            <SymbolView
+              name={layer.hidden ? "eye.slash" : "eye"}
+              size={18}
+              tintColor={layer.hidden ? "#8e8e93" : "#fff"}
+            />
+          </Pressable>
+        </View>
+      ))}
+      <Chip label="+ New Layer" active={false} onPress={onAdd} />
+      <Text style={styles.layerHint}>Hold a layer to rename or delete it.</Text>
+    </View>
+  );
+}
+
+/** Asks for a layer name (new or renamed). */
+export function askLayerName(title: string, current: string, onName: (name: string) => void) {
+  Alert.prompt(
+    title,
+    "For example Lesson, Concert or Breathing.",
+    [
+      { text: "Cancel", style: "cancel" },
+      { text: "OK", onPress: (value?: string) => value?.trim() && onName(value.trim().slice(0, 30)) },
+    ],
+    "plain-text",
+    current,
+  );
+}
+
 function ToolButton({
   label,
   active,
@@ -918,6 +1010,15 @@ const styles = StyleSheet.create({
   sliderValue: { color: "#fff", fontVariant: ["tabular-nums"] },
   slider: { width: 140, height: 30 },
   chips: { flexDirection: "row", gap: 6 },
+  layerList: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+  },
+  layerItem: { flexDirection: "row", alignItems: "center", gap: 6 },
+  layerHint: { color: "#aeaeb2", fontSize: 12, width: "100%", textAlign: "center" },
   chip: {
     minWidth: 40,
     height: 32,

@@ -4,7 +4,9 @@ import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { type ColorValue, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { BusyOverlay } from "@/components/busy-overlay";
 import { EmptyState } from "@/components/empty-state";
+import { useShareSetlist } from "@/components/shared-setlist";
 import { ListRow, scoreSubtitle, Separator } from "@/components/score-row";
 import { ScoreThumbnail } from "@/components/score-thumbnail";
 import { useLibrary } from "@/lib/library-context";
@@ -14,6 +16,7 @@ export default function SetlistScreen() {
   const library = useLibrary();
   const [editing, setEditing] = useState(false);
   const setlist = library.getSetlist(id);
+  const sharing = useShareSetlist();
 
   if (!setlist) {
     return library.loaded ? (
@@ -106,6 +109,13 @@ export default function SetlistScreen() {
         }}
       />
       <Stack.Toolbar placement="right">
+        {entries.length > 0 && !editing ? (
+          <Stack.Toolbar.Button
+            icon="person.2.badge.plus"
+            accessibilityLabel="Share with bandmates"
+            onPress={() => sharing.share(setlist)}
+          />
+        ) : null}
         <Stack.Toolbar.Button icon="plus" onPress={addScores} />
         <Stack.Toolbar.Button onPress={() => setEditing((e) => !e)} variant={editing ? "done" : "plain"}>
           {editing ? "Done" : "Edit"}
@@ -120,6 +130,7 @@ export default function SetlistScreen() {
           <Stack.Toolbar.Spacer />
         </Stack.Toolbar>
       ) : null}
+      <BusyOverlay message={sharing.busy} />
     </>
   );
 }

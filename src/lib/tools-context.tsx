@@ -31,7 +31,7 @@ type WebViewHandle = InstanceType<typeof RNWebView<object>>;
 // An https base URL makes the page a secure context, which the microphone needs.
 const ENGINE_SOURCE = { html: AUDIO_ENGINE_HTML, baseUrl: "https://localhost/" };
 
-export type ToolWindow = "metronome" | "tuner" | "drone" | "timer";
+export type ToolWindow = "metronome" | "tuner" | "drone" | "timer" | "recorder";
 
 /** Where a tool window sits: docked under the reader's top bar, or popped out (free to move and resize). */
 export type WindowFrame = {
@@ -47,6 +47,7 @@ export const DEFAULT_FRAMES: Record<ToolWindow, WindowFrame> = {
   tuner: { floating: false, x: 0, y: 0, width: 280, height: 250 },
   drone: { floating: false, x: 0, y: 0, width: 290, height: 300 },
   timer: { floating: false, x: 0, y: 0, width: 300, height: 330 },
+  recorder: { floating: false, x: 0, y: 0, width: 300, height: 320 },
 };
 
 export type Pitch = { freq: number; level: number };
@@ -157,6 +158,7 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
     tuner: false,
     drone: false,
     timer: false,
+    recorder: false,
   });
   const [dronePlaying, setDronePlaying] = useState(false);
   /** Sound conversions waiting for the engine's answer. */

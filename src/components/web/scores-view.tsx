@@ -23,10 +23,16 @@ import {
   blobToBase64,
   exportWithMarkings,
   FRAME_HTML,
+  hiddenLayersOf,
   listenToFrame,
   viewerOf,
 } from "@/components/web/viewer-frame";
-import { type Annotations, type PageOrder, splitLayout } from "@/lib/storage";
+import {
+  type Annotations,
+  type PageOrder,
+  type ScoreExtras,
+  splitLayout,
+} from "@/lib/storage";
 import { SCORES_BUCKET, supabase } from "@/lib/supabase";
 
 /**
@@ -41,9 +47,12 @@ export type WebScore = {
   page_count: number | null;
   updated_at: number;
   annotations_updated_at: number;
+  meta?: { composer?: string; tags?: string[] } | null;
 };
 
-type Saved = { annotations: Annotations; layout: PageOrder | null };
+type Saved = { annotations: Annotations; layout: PageOrder | null; extras: ScoreExtras };
+
+const COLUMNS = "id,title,added_at,page_count,updated_at,annotations_updated_at";
 
 async function fetchPdf(userId: string, id: string) {
   const { data, error } = await supabase!.storage
@@ -133,20 +142,19 @@ export function ScoresView({ userId }: { userId: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    supabase!
-      .from("scores")
-      .select(
-        "id,title,added_at,page_count,updated_at,annotations_updated_at",
-      )
-      .eq("deleted", false)
-      .then(({ data, error: failure }) => {
-        if (cancelled) return;
-        if (failure) setError(failure.message);
-        else {
-          setError(null);
-          setScores((data ?? []) as WebScore[]);
-        }
-      });
+    (async () => {
+      let result: { data: unknown[] | null; error: { message: string } | null } =
+        await supabase!.from("scores").select(`${COLUMNS},meta`).eq("deleted", false);
+      // Databases set up before composers and tags.
+      if (result.error && /meta/.test(result.error.message))
+        result = await supabase!.from("scores").select(COLUMNS).eq("deleted", false);
+      if (cancelled) return;
+      if (result.error) setError(result.error.message);
+      else {
+        setError(null);
+        setScores((result.data ?? []) as WebScore[]);
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -154,9 +162,12 @@ export function ScoresView({ userId }: { userId: string }) {
 
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = (scores ?? []).filter((score) =>
-      words.every((word) => score.title.toLowerCase().includes(word)),
-    );
+    const list = (scores ?? []).filter((score) => {
+      const text = [score.title, score.meta?.composer ?? "", ...(score.meta?.tags ?? [])]
+        .join(" ")
+        .toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
     return list.sort((a, b) =>
       sort === "name"
         ? a.title.localeCompare(b.title, undefined, { sensitivity: "base" })
@@ -187,7 +198,7 @@ export function ScoresView({ userId }: { userId: string }) {
         <TextInput
           value={query}
           onChangeText={setQuery}
-          placeholder="Search scores"
+          placeholder="Search titles, composers, tags"
           style={[webStyles.input, styles.search]}
         />
         <View style={styles.segment}>
@@ -247,6 +258,8 @@ export function ScoresView({ userId }: { userId: string }) {
               </Text>
               <Text style={webStyles.muted}>
                 {[
+                  score.meta?.composer || null,
+                  score.meta?.tags?.length ? score.meta.tags.join(", ") : null,
                   score.page_count
                     ? `${score.page_count} page${score.page_count === 1 ? "" : "s"}`
                     : null,
@@ -322,6 +335,7 @@ function ScoreReader({
   const [numPages, setNumPages] = useState(score.page_count ?? 0);
   const [twoUp, setTwoUp] = useState(false);
   const [marked, setMarked] = useState(false);
+  const [bookmarks, setBookmarks] = useState<{ name: string; page: number }[]>([]);
   const { height } = useWindowDimensions();
 
   const openInViewer = () => {
@@ -338,6 +352,8 @@ function ScoreReader({
       page: 0,
       annotations: data.saved.annotations,
       layout: data.saved.layout,
+      crop: !!data.saved.extras.crop,
+      layers: { current: "main", hidden: hiddenLayersOf(data.saved.extras) },
     });
     frame.current?.contentWindow?.focus();
   };
@@ -376,6 +392,11 @@ function ScoreReader({
         const base64 = await blobToBase64(blob);
         if (cancelled) return;
         loaded.current = { blob, base64, saved };
+        setBookmarks(
+          Array.isArray(saved.extras.bookmarks)
+            ? [...saved.extras.bookmarks].sort((a, b) => a.page - b.page)
+            : [],
+        );
         setMarked(
           Object.values(saved.annotations).some(
             (items) => Array.isArray(items) && items.length > 0,
@@ -451,6 +472,19 @@ function ScoreReader({
         </View>
       </View>
       {status ? <Text style={styles.status}>{status}</Text> : null}
+      {bookmarks.length ? (
+        <View style={styles.rowButtons}>
+          {bookmarks.map((b, i) => (
+            <Pressable
+              key={`${b.page}-${i}`}
+              onPress={() => viewer()?.goTo(b.page)}
+              style={webStyles.smallButton}
+            >
+              <Text style={webStyles.smallButtonText}>{`🔖 ${b.name} (p. ${b.page + 1})`}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       <View style={[styles.frameBox, { height: Math.max(360, height - 230) }]}>
         <iframe

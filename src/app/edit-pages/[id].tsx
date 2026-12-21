@@ -28,6 +28,7 @@ import {
   readScoreBase64,
   saveAnnotations,
   splitLayout,
+  type ScoreExtras,
 } from "@/lib/storage";
 import { VIEWER_HTML } from "@/viewer/viewer-html.generated";
 
@@ -70,9 +71,14 @@ export default function EditPagesScreen() {
   const { width } = useWindowDimensions();
 
   const webView = useRef<WebViewHandle>(null);
-  const saved = useRef<{ annotations: Annotations; layout: PageOrder | null }>({
+  const saved = useRef<{
+    annotations: Annotations;
+    layout: PageOrder | null;
+    extras: ScoreExtras;
+  }>({
     annotations: {},
     layout: null,
+    extras: {},
   });
   const requested = useRef(false);
   /** Pages in the PDF file itself. */
@@ -181,12 +187,20 @@ export default function EditPagesScreen() {
             ...item,
             to: newIndex.get(item.to) ?? Math.min(item.to, entries.length - 1),
           };
+    // Bookmarks follow their page too.
+    const extras = { ...saved.current.extras };
+    if (Array.isArray(extras.bookmarks))
+      extras.bookmarks = extras.bookmarks.map((b) => ({
+        ...b,
+        page: newIndex.get(b.page) ?? Math.min(b.page, entries.length - 1),
+      }));
     try {
       await saveAnnotations(
         id,
         joinLayout(
           annotations,
           isPlain && layout.length === pdfPages ? null : layout,
+          extras,
         ),
       );
       library.markAnnotationsChanged(id);

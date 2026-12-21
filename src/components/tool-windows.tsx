@@ -2,6 +2,7 @@ import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FloatingWindow } from "@/components/floating-window";
+import { RecorderPanel } from "@/components/recorder-panel";
 import {
   DronePanel,
   MetronomePanel,
@@ -11,22 +12,31 @@ import {
 import { useLibrary } from "@/lib/library-context";
 import { type ToolWindow, useTools } from "@/lib/tools-context";
 
-const ORDER: ToolWindow[] = ["metronome", "tuner", "drone", "timer"];
+const ORDER: ToolWindow[] = ["metronome", "tuner", "drone", "timer", "recorder"];
 const TITLES: Record<ToolWindow, string> = {
   metronome: "Metronome",
   tuner: "Tuner",
   drone: "Drone",
   timer: "Timer",
+  recorder: "Record",
 };
 const MIN_SIZE: Record<ToolWindow, { width: number; height: number }> = {
   metronome: { width: 230, height: 250 },
   tuner: { width: 200, height: 180 },
   drone: { width: 230, height: 250 },
   timer: { width: 220, height: 260 },
+  recorder: { width: 240, height: 220 },
 };
 
 /** The open tool windows, over the score. Docked ones stack down the right side. */
-export function ToolWindows({ topOffset }: { topOffset: number }) {
+export function ToolWindows({
+  topOffset,
+  score = null,
+}: {
+  topOffset: number;
+  /** The open score, for the recorder. */
+  score?: { id: string; title: string } | null;
+}) {
   const tools = useTools();
   const { windowOpacity } = useLibrary().settings;
   const insets = useSafeAreaInsets();
@@ -48,7 +58,7 @@ export function ToolWindows({ topOffset }: { topOffset: number }) {
           <FloatingWindow
             key={tool}
             title={TITLES[tool]}
-            opacity={windowOpacity[tool]}
+            opacity={tool === "recorder" ? 0.95 : windowOpacity[tool]}
             frame={frame}
             dockedTop={top}
             minWidth={MIN_SIZE[tool].width}
@@ -63,6 +73,8 @@ export function ToolWindows({ topOffset }: { topOffset: number }) {
                 <TunerPanel {...size} />
               ) : tool === "drone" ? (
                 <DronePanel {...size} />
+              ) : tool === "recorder" ? (
+                <RecorderPanel {...size} score={score} />
               ) : (
                 <TimerPanel {...size} />
               )

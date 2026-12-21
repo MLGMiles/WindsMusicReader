@@ -30,6 +30,12 @@ export type Score = {
   fromComputer?: boolean;
   /** Bumped when the pages are rotated, reordered or duplicated, so an open reader reloads. */
   layoutVersion?: number;
+  /** Composer (or arranger), for searching and filtering. */
+  composer?: string;
+  /** The user's own labels, e.g. "Band", "Solo", "Etudes". */
+  tags?: string[];
+  /** When composer or tags last changed, for sync. */
+  metaUpdatedAt?: number;
 };
 
 /**
@@ -40,25 +46,66 @@ export type Score = {
 export type PageOrder = { p: number; r: number }[];
 export const LAYOUT_KEY = "_layout";
 
-/** Markings by page, without the page layout. */
+/** A named place in a score, e.g. a movement or an étude. `page` is zero-based, as shown. */
+export type Bookmark = { name: string; page: number };
+/** A set of markings that can be shown or hidden, e.g. "Lesson" or "Concert". */
+export type MarkingLayer = { id: string; name: string; hidden?: boolean };
+/** The layer markings are on unless they say otherwise. */
+export const MAIN_LAYER: MarkingLayer = { id: "main", name: "Main" };
+
+/**
+ * Per-score extras saved with the markings (as "_bookmarks", "_layers", "_crop"), so they sync
+ * with them. Any other "_" entries from newer versions are kept as they are.
+ */
+export type ScoreExtras = {
+  bookmarks?: Bookmark[];
+  layers?: MarkingLayer[];
+  /** Page by page: crop the white margins. */
+  crop?: boolean;
+  [key: string]: unknown;
+};
+
+/** The score's layers, always starting with Main. */
+export function layersOf(extras: ScoreExtras): MarkingLayer[] {
+  const saved = Array.isArray(extras.layers) ? extras.layers : [];
+  const main = saved.find((l) => l.id === MAIN_LAYER.id);
+  return [{ ...MAIN_LAYER, ...main }, ...saved.filter((l) => l.id !== MAIN_LAYER.id)];
+}
+
+/** Markings by page, without the page layout and the extras. */
 export function splitLayout(saved: Annotations): {
   annotations: Annotations;
   layout: PageOrder | null;
+  extras: ScoreExtras;
 } {
-  const { [LAYOUT_KEY]: layout, ...annotations } = saved as Record<string, unknown>;
+  const annotations: Record<string, unknown> = {};
+  const extras: ScoreExtras = {};
+  let layout: unknown = null;
+  for (const [key, value] of Object.entries(saved as Record<string, unknown>)) {
+    if (key === LAYOUT_KEY) layout = value;
+    else if (key.startsWith("_")) extras[key.slice(1)] = value;
+    else annotations[key] = value;
+  }
   return {
     annotations: annotations as Annotations,
     layout: Array.isArray(layout) && layout.length ? (layout as PageOrder) : null,
+    extras,
   };
 }
 
-/** Markings plus the page layout, as saved and synced. */
+/** Markings plus the page layout and extras, as saved and synced. */
 export function joinLayout(
   annotations: Annotations,
   layout: PageOrder | null,
+  extras: ScoreExtras = {},
 ): Annotations {
-  const { [LAYOUT_KEY]: _old, ...rest } = annotations as Record<string, unknown>;
-  return (layout ? { ...rest, [LAYOUT_KEY]: layout } : rest) as Annotations;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(annotations as Record<string, unknown>))
+    if (!key.startsWith("_")) out[key] = value;
+  if (layout) out[LAYOUT_KEY] = layout;
+  for (const [key, value] of Object.entries(extras))
+    if (value !== undefined && value !== null && value !== false) out[`_${key}`] = value;
+  return out as Annotations;
 }
 
 export type Setlist = {
@@ -195,6 +242,9 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   swipeDown: "back",
 };
 
+/** Keyboard keys and Bluetooth page-turn pedals: turn pages, the other way round, or nothing. */
+export type PedalKeys = "pages" | "swapped" | "off";
+
 /** A tempo marking that starts at a BPM and lasts until the next marking's BPM. */
 export type TempoMarking = { name: string; from: number };
 
@@ -292,6 +342,8 @@ export type Settings = {
   practiceGoalMinutes: number;
   /** Order of the sections in Settings, as the user arranged them. */
   settingsOrder: SettingsSectionId[];
+  /** What a page-turn pedal (or keyboard) does in the reader. */
+  pedalKeys: PedalKeys;
 };
 
 export type CustomSound = { id: string; name: string; seconds: number };
@@ -323,12 +375,15 @@ export const SETTINGS_SECTIONS = [
   "animations",
   "shortcuts",
   "pencil",
+  "pedal",
   "metronome",
   "tuner",
   "timer",
+  "recordings",
   "practice",
   "windows",
   "computer",
+  "backup",
   "about",
 ] as const;
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];
@@ -341,6 +396,9 @@ export const SETTINGS_SECTION_NAMES: Record<SettingsSectionId, string> = {
   animations: "Animations",
   shortcuts: "Shortcuts",
   pencil: "Apple Pencil",
+  pedal: "Page-Turn Pedal",
+  recordings: "Recordings",
+  backup: "Backup",
   metronome: "Metronome",
   tuner: "Tuner",
   timer: "Timer",
@@ -393,6 +451,7 @@ export const DEFAULT_SETTINGS: Settings = {
   metronomeVolume: 0.8,
   practiceGoalMinutes: 30,
   settingsOrder: [...SETTINGS_SECTIONS],
+  pedalKeys: "pages",
 };
 
 export type LibraryData = {
@@ -682,6 +741,8 @@ export async function importPdf(
 
 export type PracticeDay = {
   seconds: number;
+  /** Seconds with each score open, by score id. */
+  scores?: Record<string, number>;
   note?: string;
   /** When the note was last changed (ms), so the newest edit wins across devices. */
   noteAt?: number;

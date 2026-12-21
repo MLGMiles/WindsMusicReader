@@ -6,9 +6,10 @@ import { StyleSheet, Text, View } from "react-native";
 import type { Score } from "@/lib/storage";
 
 export function scoreSubtitle(score: Score) {
-  if (!score.pageCount) return "Not opened yet";
+  if (!score.pageCount) return score.composer || "Not opened yet";
   const pages = `${score.pageCount} page${score.pageCount === 1 ? "" : "s"}`;
-  return score.lastPage > 0 ? `${pages} · on page ${score.lastPage + 1}` : pages;
+  const detail = score.lastPage > 0 ? `${pages} · on page ${score.lastPage + 1}` : pages;
+  return score.composer ? `${score.composer} · ${detail}` : detail;
 }
 
 type Props = {

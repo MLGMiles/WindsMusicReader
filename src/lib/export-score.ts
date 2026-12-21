@@ -7,6 +7,7 @@ import {
   loadAnnotations,
   readScoreBase64,
   type Score,
+  layersOf,
   scoreFile,
   splitLayout,
 } from "@/lib/storage";
@@ -38,14 +39,15 @@ export async function exportScorePdf(
     return file;
   }
   const [data, saved] = await Promise.all([readScoreBase64(score.id), loadAnnotations(score.id)]);
-  const { annotations, layout } = splitLayout(saved);
+  const { annotations, layout, extras } = splitLayout(saved);
+  const hiddenLayers = layersOf(extras).filter((l) => l.hidden).map((l) => l.id);
   const id = newJobId("export");
   const pages: ImagePage[] = [];
   let total = 0;
   const bytes = await runViewerJob<Uint8Array>(
     id,
     async () =>
-      `window.viewer.exportPdf(${JSON.stringify(id)}, ${JSON.stringify(data)}, ${JSON.stringify({ layout, annotations })})`,
+      `window.viewer.exportPdf(${JSON.stringify(id)}, ${JSON.stringify(data)}, ${JSON.stringify({ layout, annotations, hiddenLayers })})`,
     (message, resolve, reject) => {
       switch (message.type) {
         case "exportStart":
