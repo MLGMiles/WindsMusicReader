@@ -41,17 +41,35 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 
 Winds Music Reader is a reader. It doesn't include, sell or search for sheet music; every score is a file you add yourself. **Only add, sync, share and export scores you have the right to use** — your own, public-domain works, or music you have bought or have permission to copy. Don't use it to store or distribute pirated or otherwise illegally obtained sheet music. You are responsible for the files you add and share; the developer doesn't review them and isn't responsible for them. The full notice and privacy policy are in the app (Settings → About → Legal, Copyright & Privacy) and in [src/lib/legal.ts](src/lib/legal.ts); copyright owners can report a file through [GitHub issues](https://github.com/MLGMiles/WindsMusicReader/issues).
 
-## Install
+## Install (just use the app)
 
-1. Get the app
-   - Download the latest **Winds Music Reader** [release](https://github.com/MLGMiles/WindsMusicReader/releases) — the IPA is attached to it.
-   - Install it on your iPhone or iPad with [Sideloadly](https://sideloadly.com) (or AltStore) using your Apple ID. It's an unsigned build, so iOS removes it after 7 days; install the newest release to renew it.
-2. Set up Supabase (for sync and the computer page — the app works without it, just locally)
-   - Create a free account at [supabase.com](https://supabase.com) and a new project.
-   - Open the project's SQL editor and run `supabase/setup.sql` from this repo.
-   - Create a private storage bucket called `scores`.
-   - Open [supabase/setup.sql](supabase/setup.sql) and [SYNC_SETUP.md](SYNC_SETUP.md) for the full setup.
-3. Sign in in the app with the Supabase email login, and your scores, markings and practice log start syncing.
+You don't need to set anything up. The released app is already connected to the author's sync server.
+
+1. Download the latest **Winds Music Reader** IPA from the [releases page](https://github.com/MLGMiles/WindsMusicReader/releases).
+2. Install it on your iPhone or iPad with [Sideloadly](https://sideloadly.com) (or AltStore) using your Apple ID. It's an unsigned build, so iOS removes it after 7 days; install the newest release to renew it.
+3. Open the app. It works right away, with everything stored on your device.
+4. Optional: to sync between devices and use the computer page, create an account in Settings → Sync and sign in with it on each device.
+
+### Who runs what
+
+| | Where it lives | Who runs it |
+| --- | --- | --- |
+| Your scores, markings, setlists, practice log | On your device | You |
+| The sign-in database, synced PDFs and settings (only if you create an account) | The author's [Supabase](https://supabase.com) project | The author |
+| The computer web page (scores, practice log, upload) | The author's EAS Hosting site | The author |
+
+Without an account nothing leaves your device. See Settings → About → Legal, Copyright & Privacy for what is stored when you sync, and Settings → Sync → Delete Account to remove it.
+
+## Host your own (optional)
+
+Only needed if you want your own sync server instead of the author's: you fork this repository and build your own copy of the app. A released IPA can't be pointed at a different server, because the server address is built into it.
+
+1. Create a free [Supabase](https://supabase.com) project and run [supabase/setup.sql](supabase/setup.sql) in its SQL editor (it creates the tables, the private `scores` storage bucket, the limits and account deletion). Follow [SYNC_SETUP.md](SYNC_SETUP.md) for the rest, including the password-reset email.
+2. Fork this repository. Under Settings → Secrets and variables → Actions add `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY` (the publishable key, never the secret one).
+3. Push a version tag (for example `v1.2.0`). The [workflow](.github/workflows/ios-unsigned.yml) builds your IPA and attaches it to a release in your fork; install it as above.
+4. Optional, for the computer page: `npm run deploy:web` publishes it to your own EAS Hosting account (edit the project link in [app.config.js](app.config.js) first).
+
+If you host it, you are the operator of your users' accounts and files: update the contact address in [src/lib/legal.ts](src/lib/legal.ts) and review the copyright notice and privacy policy there.
 
 ## Develop
 
@@ -64,7 +82,7 @@ npx expo lint          # lint
 npm test               # unit tests (title cleanup, sync merge rules, PDF writer)
 ```
 
-The app's Supabase settings live in `.env.local` (`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY`); never commit it.
+For development, the app's Supabase settings live in `.env.local` (`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY`); never commit it.
 
 The computer web page is the web export of the same app:
 
