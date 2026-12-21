@@ -8,6 +8,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useEffect } from "react";
 import { Appearance, Platform, Pressable, Text, useColorScheme, View } from "react-native";
 
+import { accentHex } from "@/lib/accent";
 import { IncomingPdfHandler } from "@/components/incoming-pdf-handler";
 import { ComputerUploadNamer } from "@/components/computer-upload-namer";
 import { PdfCompressor } from "@/components/pdf-compressor";
@@ -124,8 +125,17 @@ function AppStack() {
       } as const)
     : ({ animation: "none" } as const);
 
+  const base = colorScheme === "dark" ? DarkTheme : DefaultTheme;
+  const navTheme = {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: accentHex(settings.accentColor, colorScheme === "dark"),
+    },
+  };
+
   return (
-    <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={navTheme}>
       <Stack
         screenOptions={{
           headerShown: false,

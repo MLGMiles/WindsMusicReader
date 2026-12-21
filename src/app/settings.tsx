@@ -28,6 +28,7 @@ import {
 } from "@/components/tool-panels";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { getCaptchaToken } from "@/lib/captcha";
+import { ACCENTS, type AccentColor } from "@/lib/accent";
 import { COPYRIGHT_NOTICE } from "@/lib/legal";
 import { usePractice } from "@/lib/practice-context";
 import { ensureReminderPermission, hourLabel } from "@/lib/practice-reminder";
@@ -323,6 +324,22 @@ function AppearanceSection() {
           <Picker.Item label="Match System" value="system" />
           <Picker.Item label="Light" value="light" />
           <Picker.Item label="Dark" value="dark" />
+        </Picker>
+      </Row>
+      <Row alignment="center">
+        <Text>Menu Color</Text>
+        <Spacer />
+        <Picker
+          selectedValue={library.settings.accentColor}
+          onValueChange={(value: AccentColor) =>
+            library.updateSettings({ accentColor: value })
+          }
+          appearance="menu"
+          accessibilityLabel="Menu color"
+        >
+          {(Object.keys(ACCENTS) as AccentColor[]).map((key) => (
+            <Picker.Item key={key} label={ACCENTS[key].label} value={key} />
+          ))}
         </Picker>
       </Row>
       <Text textStyle={SECONDARY}>

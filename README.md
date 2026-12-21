@@ -14,6 +14,7 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - Performance lock: hides the controls and blocks accidental page turns and drawings while you play (hold the 🔒 badge to unlock)
 - Page-turn pedal / keyboard setting: forward, reversed or off
 - Page bar: a strip of every page at the bottom of the reader; tap one to jump to it
+- Menu color: pick the accent color of the tab bar and buttons (Settings → Appearance)
 - Accessibility settings: follow the device's Reduce Motion, VoiceOver page announcements in the reader, color-blind friendly practice colors
 
 **Practice**

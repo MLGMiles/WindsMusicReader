@@ -1,7 +1,8 @@
 import { Redirect } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { Platform } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 
+import { accentHex } from "@/lib/accent";
 import { useLibrary } from "@/lib/library-context";
 
 /** In a browser the app's home is the website (sign in, scores, setlists, practice log). */
@@ -12,8 +13,9 @@ export default function TabsLayout() {
 
 function NativeTabsLayout() {
   const library = useLibrary();
+  const dark = useColorScheme() === "dark";
   return (
-    <NativeTabs>
+    <NativeTabs tintColor={accentHex(library.settings.accentColor, dark)}>
       <NativeTabs.Trigger name="(library)">
         <NativeTabs.Trigger.Icon
           sf={{ default: "music.note.list", selected: "music.note.list" }}

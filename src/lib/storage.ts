@@ -1,5 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 
+import type { AccentColor } from "./accent";
+
 export type Score = {
   id: string;
   title: string;
@@ -305,6 +307,8 @@ export type Settings = {
    */
   halfPageSwapSwipes: boolean;
   theme: ThemeSetting;
+  /** Color of the tab bar and navigation buttons. */
+  accentColor: AccentColor;
   librarySort: LibrarySort;
   keepAwake: KeepAwake;
   animations: boolean;
@@ -444,6 +448,7 @@ export const DEFAULT_SETTINGS: Settings = {
   halfPageTurns: false,
   halfPageSwapSwipes: true,
   theme: "system",
+  accentColor: "blue",
   librarySort: "az",
   keepAwake: "reading",
   animations: true,
