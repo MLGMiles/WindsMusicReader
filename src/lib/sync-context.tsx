@@ -13,6 +13,7 @@ import { Alert, AppState } from "react-native";
 import { claimAccount, releaseAccount } from "@/lib/account";
 import { useLibrary } from "@/lib/library-context";
 import { removeAccountFromServer } from "@/lib/account-delete";
+import { SIGNUPS_CLOSED_MESSAGE } from "@/lib/signups";
 import { supabase } from "@/lib/supabase";
 import {
   type LargeScore,
@@ -349,6 +350,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         password,
         options: { captchaToken },
       });
+      if (error?.code === "signup_disabled") throw new Error(SIGNUPS_CLOSED_MESSAGE);
       if (error) throw error;
       return { needsConfirmation: !data.session };
     },

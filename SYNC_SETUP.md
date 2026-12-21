@@ -46,6 +46,14 @@ Running `supabase/setup.sql` (again, after updating the app) also adds:
   bottom of the file);
 - the `error_reports` table that receives crash reports (see "Crash reports" below).
 
+## 3c-2. Opening or closing sign-ups
+
+The official app has **Create Account** hidden while its Supabase project is on the free plan.
+If you host your own, set `SIGNUPS_OPEN` to `true` in [`src/lib/signups.ts`](src/lib/signups.ts).
+To close sign-ups on your project, turn off **Allow new users to sign up** under
+**Authentication** → **Sign In / Providers** in Supabase (that is what actually blocks new accounts;
+the app setting only hides the button).
+
 ## 3d. Crash reports
 
 When the app hits an error it can send a short report to your project's `error_reports` table

@@ -57,6 +57,7 @@ import type {
   SettingsSectionId,
   TunerKey,
 } from "@/lib/storage";
+import { SIGNUPS_CLOSED_MESSAGE, SIGNUPS_OPEN } from "@/lib/signups";
 import { retryLargeFiles } from "@/lib/sync";
 import { useSync } from "@/lib/sync-context";
 
@@ -1125,26 +1126,30 @@ function SyncSection() {
           }
         />
         <Button label="Forgot Password?" variant="text" onPress={() => setMode("forgot")} />
-        <Button
-          label="Create Account"
-          variant="text"
-          disabled={busy}
-          onPress={() =>
-            withBusy(async () => {
-              const [e, p] = credentials();
-              if (!(await agreeToRules())) return;
-              const captcha = await getCaptchaToken();
-              if (captcha === null) return;
-              const { needsConfirmation } = await sync.signUp(e, p, captcha);
-              if (needsConfirmation) {
-                Alert.alert(
-                  "Check your email",
-                  "Open the confirmation link we sent you, then come back and sign in.",
-                );
-              }
-            })
-          }
-        />
+        {SIGNUPS_OPEN ? (
+          <Button
+            label="Create Account"
+            variant="text"
+            disabled={busy}
+            onPress={() =>
+              withBusy(async () => {
+                const [e, p] = credentials();
+                if (!(await agreeToRules())) return;
+                const captcha = await getCaptchaToken();
+                if (captcha === null) return;
+                const { needsConfirmation } = await sync.signUp(e, p, captcha);
+                if (needsConfirmation) {
+                  Alert.alert(
+                    "Check your email",
+                    "Open the confirmation link we sent you, then come back and sign in.",
+                  );
+                }
+              })
+            }
+          />
+        ) : (
+          <Text textStyle={SECONDARY}>{SIGNUPS_CLOSED_MESSAGE}</Text>
+        )}
       </FieldGroup.Section>
     );
   }
