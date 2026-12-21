@@ -12,7 +12,8 @@ import { Alert, AppState } from "react-native";
 
 import { claimAccount, releaseAccount } from "@/lib/account";
 import { useLibrary } from "@/lib/library-context";
-import { SCORES_BUCKET, supabase } from "@/lib/supabase";
+import { removeAccountFromServer } from "@/lib/account-delete";
+import { supabase } from "@/lib/supabase";
 import {
   type LargeScore,
   runSync,
@@ -378,21 +379,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       try {
         // Let a running sync finish first, so it can't upload files after they are removed.
         await running.current?.catch(() => {});
-        const bucket = supabase.storage.from(SCORES_BUCKET);
-        for (let guard = 0; guard < 1000; guard++) {
-          const { data, error } = await bucket.list(userId, { limit: 100 });
-          if (error) throw new Error(error.message);
-          if (!data?.length) break;
-          const removed = await bucket.remove(data.map((file) => `${userId}/${file.name}`));
-          if (removed.error) throw new Error(removed.error.message);
-        }
-        const { error } = await supabase.rpc("delete_my_account");
-        if (error)
-          throw new Error(
-            /delete_my_account|function|schema cache/i.test(error.message)
-              ? "Deleting accounts isn’t set up on the server yet. Run the newest supabase/setup.sql in Supabase → SQL Editor."
-              : error.message,
-          );
+        await removeAccountFromServer(userId);
         // The scores on this device stay; they just aren't tied to an account any more.
         releaseAccount();
         await supabase.auth.signOut({ scope: "local" }).catch(() => {});

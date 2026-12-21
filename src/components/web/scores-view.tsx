@@ -34,6 +34,13 @@ import {
   splitLayout,
 } from "@/lib/storage";
 import { SCORES_BUCKET, supabase } from "@/lib/supabase";
+import {
+  deleteScoreOnServer,
+  parseTags,
+  saveReadingPage,
+  saveScoreDetails,
+  type ScoreMeta,
+} from "@/lib/web-data";
 
 /**
  * The computer website's Scores tab: every synced score, opened in the app's own viewer (with
@@ -47,12 +54,13 @@ export type WebScore = {
   page_count: number | null;
   updated_at: number;
   annotations_updated_at: number;
-  meta?: { composer?: string; tags?: string[] } | null;
+  last_page?: number;
+  meta?: ScoreMeta | null;
 };
 
 type Saved = { annotations: Annotations; layout: PageOrder | null; extras: ScoreExtras };
 
-const COLUMNS = "id,title,added_at,page_count,updated_at,annotations_updated_at";
+const COLUMNS = "id,title,added_at,page_count,last_page,updated_at,annotations_updated_at";
 
 async function fetchPdf(userId: string, id: string) {
   const { data, error } = await supabase!.storage
@@ -131,14 +139,20 @@ function useDownloads(userId: string) {
 
 type Sort = "name" | "added" | "edited";
 
-export function ScoresView({ userId }: { userId: string }) {
+export function ScoresView({ userId, openId }: { userId: string; openId?: string }) {
   const [scores, setScores] = useState<WebScore[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort>("name");
   const [open, setOpen] = useState<WebScore | null>(null);
   const [reload, setReload] = useState(0);
+  const [editing, setEditing] = useState<WebScore | null>(null);
   const downloads = useDownloads(userId);
+
+  // Opened from a link (for example from a setlist): go straight to that score.
+  const [linkClosed, setLinkClosed] = useState(false);
+  const linked = openId && !linkClosed ? scores?.find((s) => s.id === openId) : undefined;
+  const current = open ?? linked ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -177,17 +191,20 @@ export function ScoresView({ userId }: { userId: string }) {
     );
   }, [scores, query, sort]);
 
-  if (open) {
+  if (current) {
     return (
       <ScoreReader
-        key={open.id}
-        score={open}
+        key={current.id}
+        score={current}
         userId={userId}
-        status={downloads.status[open.id]}
+        status={downloads.status[current.id]}
         onDownload={(withMarkings, loaded) =>
-          downloads.download(open, withMarkings, loaded)
+          downloads.download(current, withMarkings, loaded)
         }
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          setOpen(null);
+          setLinkClosed(true);
+        }}
       />
     );
   }
@@ -230,6 +247,24 @@ export function ScoresView({ userId }: { userId: string }) {
         </Pressable>
       </View>
 
+      {editing ? (
+        <ScoreEditor
+          key={editing.id}
+          score={editing}
+          userId={userId}
+          onClose={() => setEditing(null)}
+          onSaved={(changes) => {
+            setScores((list) =>
+              (list ?? []).map((s) => (s.id === editing.id ? { ...s, ...changes } : s)),
+            );
+            setEditing(null);
+          }}
+          onDeleted={() => {
+            setScores((list) => (list ?? []).filter((s) => s.id !== editing.id));
+            setEditing(null);
+          }}
+        />
+      ) : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       {!scores && !error ? <Text style={webStyles.muted}>Loading…</Text> : null}
       {scores && !scores.length ? (
@@ -284,6 +319,9 @@ export function ScoresView({ userId }: { userId: string }) {
                   Open
                 </Text>
               </Pressable>
+              <Pressable onPress={() => setEditing(score)} style={webStyles.smallButton}>
+                <Text style={webStyles.smallButtonText}>Edit</Text>
+              </Pressable>
               <Pressable
                 onPress={() => downloads.download(score, false)}
                 style={webStyles.smallButton}
@@ -303,6 +341,101 @@ export function ScoresView({ userId }: { userId: string }) {
             </View>
           </View>
         ))}
+      </View>
+    </View>
+  );
+}
+
+/** Rename a score, set its composer and tags, or delete it (the devices follow on their next sync). */
+function ScoreEditor({
+  score,
+  userId,
+  onClose,
+  onSaved,
+  onDeleted,
+}: {
+  score: WebScore;
+  userId: string;
+  onClose: () => void;
+  onSaved: (changes: Pick<WebScore, "title" | "meta" | "updated_at">) => void;
+  onDeleted: () => void;
+}) {
+  const [title, setTitle] = useState(score.title);
+  const [composer, setComposer] = useState(score.meta?.composer ?? "");
+  const [tags, setTags] = useState((score.meta?.tags ?? []).join(", "));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await work();
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={[webStyles.card, styles.gap]}>
+      <Text style={styles.rowTitle}>Edit Score</Text>
+      <TextInput value={title} onChangeText={setTitle} placeholder="Title" style={webStyles.input} />
+      <TextInput
+        value={composer}
+        onChangeText={setComposer}
+        placeholder="Composer"
+        style={webStyles.input}
+      />
+      <TextInput
+        value={tags}
+        onChangeText={setTags}
+        placeholder="Tags, separated by commas (Band, Solo…)"
+        style={webStyles.input}
+      />
+      {problem ? <Text style={styles.error}>{problem}</Text> : null}
+      <View style={styles.rowButtons}>
+        <Pressable
+          disabled={busy}
+          onPress={() =>
+            run(async () => {
+              const saved = await saveScoreDetails(score, {
+                title,
+                composer,
+                tags: parseTags(tags),
+              });
+              onSaved(saved);
+            })
+          }
+          style={[webStyles.smallButton, styles.primary, busy && { opacity: 0.5 }]}
+        >
+          <Text style={[webStyles.smallButtonText, { color: "#fff" }]}>
+            {busy ? "Saving…" : "Save"}
+          </Text>
+        </Pressable>
+        <Pressable disabled={busy} onPress={onClose} style={webStyles.smallButton}>
+          <Text style={webStyles.smallButtonText}>Cancel</Text>
+        </Pressable>
+        <View style={styles.spacer} />
+        <Pressable
+          disabled={busy}
+          onPress={() => {
+            if (
+              !window.confirm(
+                `Delete “${score.title}”? It is removed from all your devices and can’t be brought back.`,
+              )
+            )
+              return;
+            void run(async () => {
+              await deleteScoreOnServer(userId, score.id);
+              onDeleted();
+            });
+          }}
+          style={[webStyles.smallButton, { backgroundColor: "#ffe5e5" }]}
+        >
+          <Text style={[webStyles.smallButtonText, { color: "#d0021b" }]}>Delete Score</Text>
+        </Pressable>
       </View>
     </View>
   );
@@ -331,8 +464,13 @@ function ScoreReader({
   );
   const viewerReady = useRef(false);
   const [message, setMessage] = useState<string | null>("Loading…");
-  const [page, setPage] = useState(0);
+  const [page, setPage] = useState(score.last_page ?? 0);
   const [numPages, setNumPages] = useState(score.page_count ?? 0);
+  /** The page last saved to the server, so only real page turns are written. */
+  const savedPage = useRef(score.last_page ?? 0);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** A page turn not yet written to the server. */
+  const pendingPage = useRef<number | null>(null);
   const [twoUp, setTwoUp] = useState(false);
   const [marked, setMarked] = useState(false);
   const [bookmarks, setBookmarks] = useState<{ name: string; page: number }[]>([]);
@@ -349,7 +487,7 @@ function ScoreReader({
       dark: false,
       halfPage: false,
       animation: { enabled: true, duration: 280, fps: 0 },
-      page: 0,
+      page: score.last_page ?? 0,
       annotations: data.saved.annotations,
       layout: data.saved.layout,
       crop: !!data.saved.extras.crop,
@@ -370,9 +508,22 @@ function ScoreReader({
           setNumPages(Number(msg.numPages) || 0);
           setMessage(null);
           break;
-        case "page":
-          setPage(Number(msg.page) || 0);
+        case "page": {
+          const next = Number(msg.page) || 0;
+          setPage(next);
+          // Remember the place for the devices (a couple of seconds after the last turn).
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          pendingPage.current = next !== savedPage.current ? next : null;
+          if (pendingPage.current !== null) {
+            saveTimer.current = setTimeout(() => {
+              if (pendingPage.current === null) return;
+              savedPage.current = pendingPage.current;
+              pendingPage.current = null;
+              saveReadingPage(score.id, savedPage.current).catch(() => {});
+            }, 2000);
+          }
           break;
+        }
         case "shortcut":
           if (msg.action === "back") onClose();
           break;
@@ -384,6 +535,15 @@ function ScoreReader({
   );
 
   useEffect(() => listenToFrame(() => frame.current, onViewerMessage), []);
+  // Leaving the reader saves a page turn that is still waiting.
+  useEffect(
+    () => () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (pendingPage.current !== null)
+        saveReadingPage(score.id, pendingPage.current).catch(() => {});
+    },
+    [score.id],
+  );
 
   useEffect(() => {
     let cancelled = false;

@@ -37,6 +37,18 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - A computer web page (hosted on EAS Hosting) shows your scores, your markings, bookmarks, the practice log, and lets you download scores
 - Export a score to PDF, with your markings drawn on it
 
+## Use it in a browser
+
+Sign in at the website with the same account as the app (the web address is the one the author gives you). It works in recent versions of Chrome, Edge, Firefox and Safari, on a computer, phone or tablet; an out-of-date browser shows a warning.
+
+- **Scores:** search, open any synced score in the reader (your markings, bookmarks and page edits show; arrow keys turn pages; it remembers your page), rename it, set its composer and tags, delete it, or download it as a PDF, with or without your markings.
+- **Setlists:** make, rename, reorder and delete setlists, add scores and open them.
+- **Practice Log:** your time per day and your notes.
+- **Upload:** drop PDFs to send them to your devices.
+- **Account:** change your password, delete your account, get the app.
+
+Changes made on the website reach your iPhone and iPad on their next sync, and the other way round. Marking up scores, recording, the metronome and tuner, backups and scanning are in the iPhone and iPad app only; the app keeps working without the website.
+
 ## Copyright and sheet music
 
 Winds Music Reader is a reader. It doesn't include, sell or search for sheet music; every score is a file you add yourself. **Only add, sync, share and export scores you have the right to use** — your own, public-domain works, or music you have bought or have permission to copy. Don't use it to store or distribute pirated or otherwise illegally obtained sheet music. You are responsible for the files you add and share; the developer doesn't review them and isn't responsible for them. The full notice and privacy policy are in the app (Settings → About → Legal, Copyright & Privacy) and in [src/lib/legal.ts](src/lib/legal.ts); copyright owners can report a file through [GitHub issues](https://github.com/MLGMiles/WindsMusicReader/issues).

@@ -8,8 +8,10 @@ import {
   TopBar,
   useSession,
 } from "@/components/web/account";
+import { AccountView } from "@/components/web/account-view";
 import { PracticeView } from "@/components/web/practice-view";
 import { ScoresView } from "@/components/web/scores-view";
+import { SetlistsView } from "@/components/web/setlists-view";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -23,24 +25,26 @@ export default function LibraryScreen() {
 }
 
 function LibraryPage() {
-  const { tab } = useLocalSearchParams<{ tab?: string }>();
+  const { tab, open } = useLocalSearchParams<{ tab?: string; open?: string }>();
   const { session, checked } = useSession();
 
   if (!supabase) return <NotSetUp />;
   if (!checked) return <Page />;
   if (!session) return <SignIn title="Your Scores and Practice Log" />;
 
-  const practice = tab === "practice";
+  const current =
+    tab === "practice" || tab === "setlists" || tab === "account" ? tab : "scores";
   return (
     <Page wide>
-      <TopBar
-        current={practice ? "practice" : "scores"}
-        email={session.user.email}
-      />
-      {practice ? (
+      <TopBar current={current} email={session.user.email} />
+      {current === "practice" ? (
         <PracticeView userId={session.user.id} />
+      ) : current === "setlists" ? (
+        <SetlistsView userId={session.user.id} />
+      ) : current === "account" ? (
+        <AccountView userId={session.user.id} email={session.user.email} />
       ) : (
-        <ScoresView userId={session.user.id} />
+        <ScoresView userId={session.user.id} openId={open} />
       )}
     </Page>
   );

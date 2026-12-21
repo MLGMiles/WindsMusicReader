@@ -138,7 +138,7 @@ export function Page({
   );
 }
 
-type Tab = "scores" | "practice" | "upload";
+type Tab = "scores" | "setlists" | "practice" | "upload" | "account";
 
 /** Links between the website's pages, plus the account and Sign Out. */
 export function TopBar({
@@ -148,10 +148,16 @@ export function TopBar({
   current: Tab;
   email?: string | null;
 }) {
-  const tabs: { id: Tab; label: string; href: "/library" | "/library?tab=practice" | "/upload" }[] = [
+  const tabs: {
+    id: Tab;
+    label: string;
+    href: "/library" | "/library?tab=setlists" | "/library?tab=practice" | "/upload" | "/library?tab=account";
+  }[] = [
     { id: "scores", label: "Scores", href: "/library" },
+    { id: "setlists", label: "Setlists", href: "/library?tab=setlists" },
     { id: "practice", label: "Practice Log", href: "/library?tab=practice" },
     { id: "upload", label: "Upload", href: "/upload" },
+    { id: "account", label: "Account", href: "/library?tab=account" },
   ];
   return (
     <View style={styles.bar}>
