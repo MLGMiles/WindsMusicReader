@@ -373,13 +373,19 @@ function AnimationSection() {
   );
 }
 
-/** The address of the upload page on the development server this app was loaded from. */
 /** The upload page on EAS Hosting: works from any computer, any time. */
 const UPLOAD_URL = "https://mlg-miles-stickersmash.expo.app/upload";
+/** The website's library: synced scores with markings, downloads, and the practice log. */
+const LIBRARY_URL = "https://mlg-miles-stickersmash.expo.app/library";
 
 function ComputerSection() {
   const url = UPLOAD_URL;
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = async (link: string) => {
+    await Clipboard.setStringAsync(link);
+    setCopied(link);
+    setTimeout(() => setCopied(null), 2000);
+  };
   return (
     <FieldGroup.Section title="Add Scores from a Computer">
       <Text textStyle={SECONDARY}>
@@ -389,12 +395,8 @@ function ComputerSection() {
       </Text>
       <Text textStyle={{ fontSize: 15, color: Color.ios.link }}>{url}</Text>
       <Button
-        label={copied ? "Copied ✓" : "Copy Link"}
-        onPress={async () => {
-          await Clipboard.setStringAsync(url);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        }}
+        label={copied === url ? "Copied ✓" : "Copy Link"}
+        onPress={() => copy(url)}
       />
       <Text textStyle={SECONDARY}>
         {"3. Sign in on that page with the same email and password, then drag your PDFs onto it (or click to choose them).\n" +
@@ -402,6 +404,16 @@ function ComputerSection() {
           "The link always works, from any computer, and never changes. New scores appear on your devices within about 30 seconds.\n\n" +
           "Without the upload page: save the PDFs to iCloud Drive, OneDrive, Google Drive or Dropbox on the computer, then tap + in the Library and pick them in the Files app. On a Mac you can also AirDrop them to this device and save them to Files first."}
       </Text>
+      <Text textStyle={SECONDARY}>
+        {"See your scores on a computer: open the library page and sign in. It shows every synced score with your markings and page edits, lets you download each one (the original PDF or with markings), and has your practice log with the time from all your devices."}
+      </Text>
+      <Text textStyle={{ fontSize: 15, color: Color.ios.link }}>
+        {LIBRARY_URL}
+      </Text>
+      <Button
+        label={copied === LIBRARY_URL ? "Copied ✓" : "Copy Library Link"}
+        onPress={() => copy(LIBRARY_URL)}
+      />
     </FieldGroup.Section>
   );
 }

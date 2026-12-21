@@ -1,16 +1,15 @@
-import type { Session } from "@supabase/supabase-js";
 import { Redirect } from "expo-router";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
-import {
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useEffect, useEffectEvent, useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+import {
+  NotSetUp,
+  Page,
+  SignIn,
+  TopBar,
+  useSession,
+  webStyles,
+} from "@/components/web/account";
 import { newId } from "@/lib/storage";
 import { SCORES_BUCKET, supabase } from "@/lib/supabase";
 
@@ -43,22 +42,9 @@ export default function UploadScreen() {
 }
 
 function UploadPage() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [checked, setChecked] = useState(false);
+  const { session, checked } = useSession();
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [dragging, setDragging] = useState(false);
-
-  useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setChecked(true);
-    });
-    const { data } = supabase.auth.onAuthStateChange((_event, next) =>
-      setSession(next),
-    );
-    return () => data.subscription.unsubscribe();
-  }, []);
 
   const update = (key: string, patch: Partial<Upload>) =>
     setUploads((list) =>
@@ -172,25 +158,17 @@ function UploadPage() {
     input.click();
   };
 
-  if (!supabase) {
-    return (
-      <Page>
-        <Text style={styles.title}>Sync isn’t set up</Text>
-        <Text style={styles.body}>
-          Add your Supabase details to .env.local first (see SYNC_SETUP.md).
-        </Text>
-      </Page>
-    );
-  }
+  if (!supabase) return <NotSetUp />;
   if (!checked) return <Page />;
-  if (!session) return <SignIn />;
+  if (!session) return <SignIn title="Send Scores to Your iPad and iPhone" />;
 
   const done = uploads.filter((u) => u.status === "done").length;
   return (
-    <Page>
-      <Text style={styles.title}>Send Scores to Your iPad and iPhone</Text>
-      <Text style={styles.body}>
-        Signed in as {session.user.email}. Scores you add here appear on every
+    <Page wide>
+      <TopBar current="upload" email={session.user.email} />
+      <Text style={webStyles.title}>Send Scores to Your iPad and iPhone</Text>
+      <Text style={webStyles.body}>
+        Scores you add here appear on every
         device signed in to this account the next time it syncs (open the app,
         or tap Sync Now in Settings).
       </Text>
@@ -236,93 +214,11 @@ function UploadPage() {
           ))}
         </View>
       ) : null}
-      <Pressable
-        onPress={() => supabase?.auth.signOut()}
-        style={styles.linkButton}
-      >
-        <Text style={styles.link}>Sign out</Text>
-      </Pressable>
     </Page>
-  );
-}
-
-function SignIn() {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const signIn = async () => {
-    if (!supabase) return;
-    setBusy(true);
-    setError(null);
-    const { error: failure } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    setBusy(false);
-    if (failure) setError(failure.message);
-  };
-
-  return (
-    <Page>
-      <Text style={styles.title}>Send Scores to Your iPad and iPhone</Text>
-      <Text style={styles.body}>
-        Sign in with the same account you use for sync in the app (Settings →
-        Sync).
-      </Text>
-      <View style={styles.form}>
-        <TextInput
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Email"
-          autoCapitalize="none"
-          autoComplete="email"
-          inputMode="email"
-          style={styles.input}
-        />
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          placeholder="Password"
-          secureTextEntry
-          autoComplete="password"
-          onSubmitEditing={signIn}
-          style={styles.input}
-        />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Pressable
-          onPress={signIn}
-          disabled={busy || !email || !password}
-          style={({ pressed }) => [
-            styles.button,
-            (busy || !email || !password) && { opacity: 0.5 },
-            pressed && { opacity: 0.8 },
-          ]}
-        >
-          <Text style={styles.buttonText}>
-            {busy ? "Signing In…" : "Sign In"}
-          </Text>
-        </Pressable>
-      </View>
-    </Page>
-  );
-}
-
-function Page({ children }: { children?: ReactNode }) {
-  return (
-    <ScrollView style={styles.page} contentContainerStyle={styles.content}>
-      <View style={styles.column}>{children}</View>
-    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#f2f2f7" },
-  content: { padding: 32, alignItems: "center" },
-  column: { width: "100%", maxWidth: 640, gap: 16 },
-  title: { fontSize: 28, fontWeight: "700", color: "#000" },
-  body: { fontSize: 16, lineHeight: 22, color: "#3c3c43" },
   dropZone: {
     borderWidth: 2,
     borderStyle: "dashed",
@@ -341,24 +237,4 @@ const styles = StyleSheet.create({
   item: { gap: 2 },
   itemName: { fontSize: 15, fontWeight: "500", color: "#000" },
   itemStatus: { fontSize: 13, color: "#6e6e73" },
-  form: { gap: 10 },
-  input: {
-    backgroundColor: "#fff",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "#c7c7cc",
-  },
-  error: { color: "#d0021b", fontSize: 14 },
-  button: {
-    backgroundColor: "#007aff",
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  buttonText: { color: "#fff", fontSize: 17, fontWeight: "600" },
-  linkButton: { alignSelf: "flex-start" },
-  link: { color: "#007aff", fontSize: 15 },
 });

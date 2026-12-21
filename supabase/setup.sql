@@ -107,3 +107,36 @@ create policy "Own settings" on public.user_settings
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()));
+
+-- Practice log, so it follows the account and shows on the website.
+-- Time is stored per device (each device adds its own minutes; totals are summed), and each
+-- day has one note (the newest edit wins). Safe to run more than once.
+create table if not exists public.practice_time (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  device_id text not null,
+  day text not null,               -- "YYYY-MM-DD", the device's local date
+  seconds integer not null default 0,
+  updated_at bigint not null default 0,
+  primary key (user_id, device_id, day)
+);
+create table if not exists public.practice_notes (
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  day text not null,
+  note text not null default '',
+  updated_at bigint not null default 0,
+  primary key (user_id, day)
+);
+alter table public.practice_time enable row level security;
+alter table public.practice_notes enable row level security;
+grant select, insert, update, delete on public.practice_time to authenticated;
+grant select, insert, update, delete on public.practice_notes to authenticated;
+drop policy if exists "Own practice time" on public.practice_time;
+create policy "Own practice time" on public.practice_time
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+drop policy if exists "Own practice notes" on public.practice_notes;
+create policy "Own practice notes" on public.practice_notes
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));

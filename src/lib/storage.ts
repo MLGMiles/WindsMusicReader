@@ -677,9 +677,15 @@ export async function importPdf(
 }
 
 // ---------------------------------------------------------------------------
-// Practice log: time the app was open each day, and a note per day. This device only.
+// Practice log: time the app was open each day on this device, and a note per day. When signed
+// in it is also synced (see practice-sync.ts), so the totals include the other devices.
 
-export type PracticeDay = { seconds: number; note?: string };
+export type PracticeDay = {
+  seconds: number;
+  note?: string;
+  /** When the note was last changed (ms), so the newest edit wins across devices. */
+  noteAt?: number;
+};
 /** Keyed by local date, "YYYY-MM-DD". */
 export type PracticeLog = Record<string, PracticeDay>;
 

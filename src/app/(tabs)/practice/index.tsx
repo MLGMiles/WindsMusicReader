@@ -11,25 +11,11 @@ import {
 } from "react-native";
 
 import { useLibrary } from "@/lib/library-context";
+import { dayColor, dayTextColor } from "@/lib/practice-colors";
 import { formatDuration, usePractice } from "@/lib/practice-context";
 import { dateKey } from "@/lib/storage";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/**
- * A day's color: nothing without practice, red from the first second, through orange and
- * yellow as the day's goal gets closer, and bright green once it's reached.
- */
-function dayColor(seconds: number, goalSeconds: number) {
-  if (seconds <= 0) return null;
-  if (seconds >= goalSeconds) return "#2ee55a";
-  const progress = seconds / goalSeconds;
-  return `hsl(${Math.round(progress * 110)}, 85%, 50%)`;
-}
-
-/** Dark numbers on the light colors (orange-yellow to green), white on red. */
-function dayTextColor(seconds: number, goalSeconds: number) {
-  return seconds / goalSeconds >= 0.3 ? "#1c1c1e" : "#ffffff";
-}
 
 /** A month calendar of how long the app was open each day. Tap a day to see it and add a note. */
 export default function PracticeLogScreen() {
