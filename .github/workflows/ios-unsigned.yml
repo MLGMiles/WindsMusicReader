@@ -33,6 +33,11 @@ jobs:
       # Built into the app's JavaScript while Xcode bundles it.
       EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
       EXPO_PUBLIC_SUPABASE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_KEY }}
+      # Optional: the public site key of the CAPTCHA shown before signing in (see SYNC_SETUP.md).
+      # Repository variables (Settings -> Secrets and variables -> Actions -> Variables).
+      EXPO_PUBLIC_CAPTCHA_SITE_KEY: ${{ vars.EXPO_PUBLIC_CAPTCHA_SITE_KEY }}
+      EXPO_PUBLIC_CAPTCHA_PROVIDER: ${{ vars.EXPO_PUBLIC_CAPTCHA_PROVIDER }}
+      EXPO_PUBLIC_CAPTCHA_HOST: ${{ vars.EXPO_PUBLIC_CAPTCHA_HOST }}
       EXPO_NO_TELEMETRY: "1"
     steps:
       - name: Check out the code

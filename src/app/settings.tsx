@@ -27,6 +27,7 @@ import {
   TUNER_KEY_MENU,
 } from "@/components/tool-panels";
 import { makeBackup, readBackup } from "@/lib/backup";
+import { getCaptchaToken } from "@/lib/captcha";
 import { COPYRIGHT_NOTICE } from "@/lib/legal";
 import { usePractice } from "@/lib/practice-context";
 import { deleteAllRecordings, loadRecordings, recordingFile } from "@/lib/recordings";
@@ -865,7 +866,9 @@ function SyncSection() {
             withBusy(async () => {
               const e = email.current.trim();
               if (!e) throw new Error("Enter your email.");
-              await sync.requestPasswordReset(e);
+              const captcha = await getCaptchaToken();
+              if (captcha === null) return;
+              await sync.requestPasswordReset(e, captcha);
               setResetEmail(e);
               setMode("code");
             })
@@ -968,7 +971,14 @@ function SyncSection() {
         <Button
           label={busy ? "Signing In…" : "Sign In"}
           disabled={busy}
-          onPress={() => withBusy(() => sync.signIn(...credentials()))}
+          onPress={() =>
+            withBusy(async () => {
+              const [e, p] = credentials();
+              const captcha = await getCaptchaToken();
+              if (captcha === null) return; // closed without solving it
+              await sync.signIn(e, p, captcha);
+            })
+          }
         />
         <Button label="Forgot Password?" variant="text" onPress={() => setMode("forgot")} />
         <Button
@@ -979,7 +989,9 @@ function SyncSection() {
             withBusy(async () => {
               const [e, p] = credentials();
               if (!(await agreeToRules())) return;
-              const { needsConfirmation } = await sync.signUp(e, p);
+              const captcha = await getCaptchaToken();
+              if (captcha === null) return;
+              const { needsConfirmation } = await sync.signUp(e, p, captcha);
               if (needsConfirmation) {
                 Alert.alert(
                   "Check your email",

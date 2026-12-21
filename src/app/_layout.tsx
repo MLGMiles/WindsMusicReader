@@ -235,6 +235,14 @@ function AppStack() {
           }}
         />
         <Stack.Screen
+          name="captcha"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Verify You’re Human",
+          }}
+        />
+        <Stack.Screen
           name="legal"
           options={{
             presentation: "modal",

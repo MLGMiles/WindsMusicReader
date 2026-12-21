@@ -51,6 +51,27 @@ When the app hits an error it can send a short report to your project's `error_r
 (no account details, scores or titles; users can turn it off in Settings → About). Read them in
 **Table Editor** → `error_reports`. Nobody else can read them. Delete old rows now and then.
 
+## 3e. CAPTCHA against bots (optional)
+
+A CAPTCHA before signing in, creating an account and asking for a password-reset code stops bots
+from filling your storage. Supabase supports [hCaptcha](https://www.hcaptcha.com) and
+[Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/) (both free).
+
+1. Create a site with the provider. You get a **site key** (public) and a **secret key**
+   (private). Add the hostname you will use as `EXPO_PUBLIC_CAPTCHA_HOST` (below) to the site's
+   allowed hostnames, and your website's hostname too.
+2. Put the site key into the app's build: add `EXPO_PUBLIC_CAPTCHA_SITE_KEY` (and, for Turnstile,
+   `EXPO_PUBLIC_CAPTCHA_PROVIDER=turnstile`; `EXPO_PUBLIC_CAPTCHA_HOST`, default `localhost`) to
+   `.env.local`, and to the repository **variables** (not secrets) for the GitHub build.
+3. Build and release the app, and let people update.
+4. **Only then**, in Supabase open **Authentication** → **Attack Protection** (also called Bot and Abuse
+   Protection) → turn on **Enable CAPTCHA protection**, choose the provider, paste the **secret key**
+   and save.
+
+Step 4 must come last: once it is on, Supabase refuses sign-ins that carry no CAPTCHA, so older
+versions of the app (and the website, until it's rebuilt) can no longer sign in. People who are
+already signed in stay signed in.
+
 ## 4. Connect the app
 
 1. In Supabase, copy:

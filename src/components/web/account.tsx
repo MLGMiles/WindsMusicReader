@@ -10,6 +10,8 @@ import {
   View,
 } from "react-native";
 
+import { CaptchaWidget } from "@/components/web/captcha-widget";
+import { captchaEnabled } from "@/lib/captcha";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -51,17 +53,24 @@ export function SignIn({ title }: { title: string }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const needsCaptcha = captchaEnabled && !captchaToken;
 
   const signIn = async () => {
-    if (!supabase) return;
+    if (!supabase || needsCaptcha) return;
     setBusy(true);
     setError(null);
     const { error: failure } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
+      options: { captchaToken: captchaToken ?? undefined },
     });
     setBusy(false);
     if (failure) setError(failure.message);
+    // A solved CAPTCHA works once: ask for a new one.
+    setCaptchaToken(null);
+    setCaptchaReset((n) => n + 1);
   };
 
   return (
@@ -91,15 +100,16 @@ export function SignIn({ title }: { title: string }) {
           style={webStyles.input}
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        <CaptchaWidget onToken={setCaptchaToken} resetKey={captchaReset} />
         <Link href="/legal" style={webStyles.link}>
           Legal &amp; Privacy
         </Link>
         <Pressable
           onPress={signIn}
-          disabled={busy || !email || !password}
+          disabled={busy || !email || !password || needsCaptcha}
           style={({ pressed }) => [
             webStyles.button,
-            (busy || !email || !password) && { opacity: 0.5 },
+            (busy || !email || !password || needsCaptcha) && { opacity: 0.5 },
             pressed && { opacity: 0.8 },
           ]}
         >

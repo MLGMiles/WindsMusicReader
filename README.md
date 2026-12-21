@@ -85,6 +85,8 @@ Only needed if you want your own sync server instead of the author's: you fork t
 3. Push a version tag (for example `v1.2.0`). The [workflow](.github/workflows/ios-unsigned.yml) builds your IPA and attaches it to a release in your fork; install it as above.
 4. Optional, for the computer page: `npm run deploy:web` publishes it to your own EAS Hosting account (edit the project link in [app.config.js](app.config.js) first).
 
+5. Optional but recommended: turn on a CAPTCHA against bots (hCaptcha or Cloudflare Turnstile, both free) before sign-in and sign-up; see "CAPTCHA against bots" in [SYNC_SETUP.md](SYNC_SETUP.md). Turn it on in Supabase only after your users have updated, because older versions of the app can't sign in once it's required.
+
 If you host it, you are the operator of your users' accounts and files: update the contact address in [src/lib/legal.ts](src/lib/legal.ts) and review the copyright notice and privacy policy there.
 
 ## Reporting issues

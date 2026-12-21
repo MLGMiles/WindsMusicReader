@@ -38,14 +38,16 @@ type SyncContextValue = {
   configured: boolean;
   email: string | null;
   status: SyncStatus;
-  signIn: (email: string, password: string) => Promise<void>;
+  /** `captchaToken`: the solved CAPTCHA, when the app asks for one (see lib/captcha.ts). */
+  signIn: (email: string, password: string, captchaToken?: string) => Promise<void>;
   signUp: (
     email: string,
     password: string,
+    captchaToken?: string,
   ) => Promise<{ needsConfirmation: boolean }>;
   signOut: () => Promise<void>;
   /** Emails a 6-digit code for choosing a new password. */
-  requestPasswordReset: (email: string) => Promise<void>;
+  requestPasswordReset: (email: string, captchaToken?: string) => Promise<void>;
   /** Checks the emailed code and sets the new password (which also signs in). */
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
   /** Deletes the account, everything stored for it on the server, and signs out. Local scores stay. */
@@ -330,17 +332,22 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     configured: supabase !== null,
     email: session?.user.email ?? null,
     status,
-    signIn: async (email, password) => {
+    signIn: async (email, password, captchaToken) => {
       if (!supabase) return;
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
+        options: { captchaToken },
       });
       if (error) throw error;
     },
-    signUp: async (email, password) => {
+    signUp: async (email, password, captchaToken) => {
       if (!supabase) return { needsConfirmation: false };
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { captchaToken },
+      });
       if (error) throw error;
       return { needsConfirmation: !data.session };
     },
@@ -348,9 +355,9 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       await supabase?.auth.signOut();
       setStatus({ state: "idle" });
     },
-    requestPasswordReset: async (email) => {
+    requestPasswordReset: async (email, captchaToken) => {
       if (!supabase) return;
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { captchaToken });
       if (error) throw error;
     },
     resetPassword: async (email, code, newPassword) => {
