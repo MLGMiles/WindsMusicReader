@@ -148,6 +148,15 @@ function AboutSection() {
           {String(library.scores.length)}
         </Text>
       </Row>
+      <Switch
+        label="Send Crash Reports"
+        value={library.settings.sendCrashReports}
+        onValueChange={(value) => library.updateSettings({ sendCrashReports: value })}
+      />
+      <Text textStyle={SECONDARY}>
+        When the app hits an error it sends a short report (the error, app version and device
+        type). No scores, titles or account details are attached.
+      </Text>
       <Button label="Legal, Copyright & Privacy" onPress={() => router.push("/legal")} />
       <Text textStyle={SECONDARY}>
         Only add and share sheet music you have the right to use. Don’t use this app for pirated or

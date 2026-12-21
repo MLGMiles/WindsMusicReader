@@ -45,6 +45,12 @@ Running `supabase/setup.sql` (again, after updating the app) also adds:
   bottom of the file);
 - the `error_reports` table that receives crash reports (see "Crash reports" below).
 
+## 3d. Crash reports
+
+When the app hits an error it can send a short report to your project's `error_reports` table
+(no account details, scores or titles; users can turn it off in Settings → About). Read them in
+**Table Editor** → `error_reports`. Nobody else can read them. Delete old rows now and then.
+
 ## 4. Connect the app
 
 1. In Supabase, copy:

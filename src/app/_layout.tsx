@@ -1,4 +1,4 @@
-import { Color, Stack } from "expo-router";
+import { Color, type ErrorBoundaryProps, Stack } from "expo-router";
 import {
   DarkTheme,
   DefaultTheme,
@@ -6,13 +6,14 @@ import {
 } from "expo-router/react-navigation";
 import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useEffect } from "react";
-import { Appearance, Platform, useColorScheme } from "react-native";
+import { Appearance, Platform, Pressable, Text, useColorScheme, View } from "react-native";
 
 import { ComputerUploadNamer } from "@/components/computer-upload-namer";
 import { PdfCompressor } from "@/components/pdf-compressor";
 import { ViewerJobs } from "@/components/viewer-jobs";
 import { ThumbnailGenerator } from "@/components/thumbnail-generator";
 import { TimerAlert } from "@/components/timer-alert";
+import { installErrorReporting, reportError, setErrorReporting } from "@/lib/error-report";
 import { LibraryProvider, useLibrary } from "@/lib/library-context";
 import { PracticeProvider } from "@/lib/practice-context";
 import { ANIMATION_DURATIONS } from "@/lib/storage";
@@ -39,10 +40,39 @@ export default function RootLayout() {
   );
 }
 
+/** Shown instead of a blank screen when a screen crashes; the error is also reported. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    reportError(error, "screen");
+  }, [error]);
+  return (
+    <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 12 }}>
+      <Text style={{ fontSize: 20, fontWeight: "600" }}>Something went wrong</Text>
+      <Text style={{ fontSize: 14, textAlign: "center", opacity: 0.7 }}>
+        {error.message}
+      </Text>
+      <Pressable
+        onPress={retry}
+        style={{ backgroundColor: "#007aff", borderRadius: 10, paddingVertical: 12, paddingHorizontal: 20 }}
+      >
+        <Text style={{ color: "#fff", fontSize: 16, fontWeight: "600" }}>Try Again</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 /** The screens, themed and animated according to the user's settings. */
 function AppStack() {
   const { settings } = useLibrary();
-  const { theme, animations, animationSpeed, keepAwake } = settings;
+  const { theme, animations, animationSpeed, keepAwake, sendCrashReports } = settings;
+
+  // Crash reports (Settings → About turns them off).
+  useEffect(() => {
+    installErrorReporting();
+  }, []);
+  useEffect(() => {
+    setErrorReporting(sendCrashReports);
+  }, [sendCrashReports]);
 
   // "Always" keeps the screen on everywhere in the app ("While Reading" is handled by the reader).
   useEffect(() => {

@@ -346,6 +346,8 @@ export type Settings = {
   settingsOrder: SettingsSectionId[];
   /** What a page-turn pedal (or keyboard) does in the reader. */
   pedalKeys: PedalKeys;
+  /** Send a short report to the app's server when it hits an error (no scores or account details). */
+  sendCrashReports: boolean;
 };
 
 export type CustomSound = { id: string; name: string; seconds: number };
@@ -356,6 +358,7 @@ export const DEVICE_SETTINGS: (keyof Settings)[] = [
   "pencilDetected",
   "customSounds",
   "windowOpacity",
+  "sendCrashReports",
 ];
 
 export const BUILT_IN_SOUNDS: { id: string; label: string }[] = [
@@ -454,6 +457,7 @@ export const DEFAULT_SETTINGS: Settings = {
   practiceGoalMinutes: 30,
   settingsOrder: [...SETTINGS_SECTIONS],
   pedalKeys: "pages",
+  sendCrashReports: true,
 };
 
 export type LibraryData = {

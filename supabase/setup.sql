@@ -243,3 +243,23 @@ begin
       add constraint user_settings_size check (pg_column_size(settings) <= 200000) not valid;
   end if;
 end $$;
+
+-- ---------------------------------------------------------------------------
+-- Crash reports sent by the app (Settings -> About -> Send Crash Reports). Anyone using the app
+-- may add a report; nobody but you (in the dashboard) can read them. Size limits keep them small.
+create table if not exists public.error_reports (
+  id bigint generated always as identity primary key,
+  created_at timestamptz not null default now(),
+  message text not null check (char_length(message) <= 500),
+  stack text not null default '' check (char_length(stack) <= 4000),
+  source text not null default '' check (char_length(source) <= 40),
+  app_version text not null default '' check (char_length(app_version) <= 40),
+  platform text not null default '' check (char_length(platform) <= 20),
+  os_version text not null default '' check (char_length(os_version) <= 40)
+);
+alter table public.error_reports enable row level security;
+grant insert on public.error_reports to anon, authenticated;
+drop policy if exists "Anyone can report an error" on public.error_reports;
+create policy "Anyone can report an error" on public.error_reports
+  for insert to anon, authenticated
+  with check (true);
