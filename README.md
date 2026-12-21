@@ -50,6 +50,25 @@ You don't need to set anything up. The released app is already connected to the 
 3. Open the app. It works right away, with everything stored on your device.
 4. Optional: to sync between devices and use the computer page, create an account in Settings → Sync and sign in with it on each device.
 
+### Optional: sign the IPA with your own certificate
+
+Sideloading with a free Apple ID works, but the app expires after 7 days. If you have a paid [Apple Developer Program](https://developer.apple.com/programs/) membership, you can sign the IPA yourself and it lasts much longer (up to a year, until your certificate or profile expires).
+
+You need:
+
+- a signing certificate exported as a `.p12` file, with its password;
+- a provisioning profile (`.mobileprovision`) that includes your certificate and the devices you'll install on;
+- a tool that re-signs an IPA with those two files.
+
+Steps:
+
+1. Create the certificate and the provisioning profile in your Apple Developer account. <!-- Links to where to get them go here. -->
+2. Download the IPA from the releases page.
+3. Open the IPA in your signing tool, choose your `.p12` (and enter its password) and your `.mobileprovision`, and sign it.
+4. Install the signed IPA on your device.
+
+The profile's app ID has to match the app's bundle identifier (`com.mlgmiles.windsmusicreader`), or your signing tool has to change the bundle identifier when it signs. Keep your `.p12` and its password private, and never commit them to a repository.
+
 ### Who runs what
 
 | | Where it lives | Who runs it |
