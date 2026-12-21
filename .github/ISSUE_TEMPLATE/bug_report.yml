@@ -1,0 +1,79 @@
+name: Bug report
+description: Something in Winds Music Reader doesn't work the way it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it. Please don't post your email, password, sync codes or sheet music files here: issues are public.
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Settings → About → Version
+      placeholder: "1.2.0 (iPad)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: "iPad Pro 11-inch, iPadOS 18.2"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Step by step, starting from the Library if you can.
+      placeholder: |
+        1. Open a score
+        2. Turn to page 3
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Add a screenshot if it helps (hide anything private).
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it happen?
+      options:
+        - Reader
+        - Markup tools
+        - Library, setlists or search
+        - Sync or account
+        - Practice log, recordings or tools (metronome, tuner, timer)
+        - Backup, export or sharing
+        - Computer web page
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: how-often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - Once
+    validations:
+      required: true
+  - type: checkboxes
+    id: sync
+    attributes:
+      label: A few quick checks
+      options:
+        - label: I'm on the newest release
+        - label: I'm signed in to sync (leave unchecked if you only use the app on this device)

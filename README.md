@@ -71,6 +71,30 @@ Only needed if you want your own sync server instead of the author's: you fork t
 
 If you host it, you are the operator of your users' accounts and files: update the contact address in [src/lib/legal.ts](src/lib/legal.ts) and review the copyright notice and privacy policy there.
 
+## Reporting issues
+
+[Open an issue](https://github.com/MLGMiles/WindsMusicReader/issues/new/choose) and pick a template: **Bug report**, **Feature request** or **Copyright notice**. They're in [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE). Issues are public, so don't post your email, password, sync or share codes, or sheet music files.
+
+A good bug report answers these (the Bug report template asks for each):
+
+```markdown
+**App version** (Settings → About → Version):
+**Device and iOS version:**
+
+**What did you do?** (step by step)
+1.
+2.
+3.
+
+**What did you expect to happen?**
+
+**What happened instead?** (a screenshot helps; hide anything private)
+
+**Where:** Reader / Markup / Library / Sync or account / Practice and tools / Backup, export, sharing / Computer web page
+**How often:** every time / sometimes / once
+**Newest release?** yes / no     **Signed in to sync?** yes / no
+```
+
 ## Develop
 
 ```bash

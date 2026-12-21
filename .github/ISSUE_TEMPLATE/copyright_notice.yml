@@ -1,0 +1,44 @@
+name: Copyright notice
+description: You own a copyright and believe a file was stored or shared through the app without permission
+labels: ["copyright"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Winds Music Reader doesn't provide or host sheet music for the public; each file belongs to a user's own account. Tell us what you found and how to reach you, and we'll look at it and may remove the file or the account.
+        Issues are public: don't paste share codes, download links or the files themselves.
+  - type: input
+    id: work
+    attributes:
+      label: The work you own
+      description: Title, composer or publisher, and edition if it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where and how you found it in the app
+      description: For example "a setlist shared with a code" (don't include the code).
+    validations:
+      required: true
+  - type: textarea
+    id: owner
+    attributes:
+      label: Your relationship to the work
+      description: Are you the copyright owner or acting for them? Who?
+    validations:
+      required: true
+  - type: input
+    id: contact
+    attributes:
+      label: How can we reach you?
+      description: Another public channel is fine if you don't want to post an email here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: statement
+    attributes:
+      label: Statement
+      options:
+        - label: I believe in good faith that this use isn't authorized by the copyright owner, its agent, or the law.
+          required: true
