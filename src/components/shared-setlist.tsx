@@ -150,7 +150,7 @@ export function useShareSetlist() {
   const share = (setlist: Setlist) =>
     Alert.alert(
       "Share with Bandmates",
-      "They get a copy of each score in this setlist. Include your markings?",
+      "They get a copy of each score in this setlist, with a download link that works for 30 days. Only share scores you have the right to share; don’t share pirated or illegally obtained music, and you, not the developer, are responsible for what you share.\n\nInclude your markings?",
       [
         { text: "With My Markings", onPress: () => void make(setlist, true) },
         { text: "Without Markings", onPress: () => void make(setlist, false) },

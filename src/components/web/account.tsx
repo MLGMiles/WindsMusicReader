@@ -91,6 +91,9 @@ export function SignIn({ title }: { title: string }) {
           style={webStyles.input}
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
+        <Link href="/legal" style={webStyles.link}>
+          Legal &amp; Privacy
+        </Link>
         <Pressable
           onPress={signIn}
           disabled={busy || !email || !password}

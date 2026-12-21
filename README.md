@@ -37,6 +37,10 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - A computer web page (hosted on EAS Hosting) shows your scores, your markings, bookmarks, the practice log, and lets you download scores
 - Export a score to PDF, with your markings drawn on it
 
+## Copyright and sheet music
+
+Winds Music Reader is a reader. It doesn't include, sell or search for sheet music; every score is a file you add yourself. **Only add, sync, share and export scores you have the right to use** — your own, public-domain works, or music you have bought or have permission to copy. Don't use it to store or distribute pirated or otherwise illegally obtained sheet music. You are responsible for the files you add and share; the developer doesn't review them and isn't responsible for them. The full notice and privacy policy are in the app (Settings → About → Legal, Copyright & Privacy) and in [src/lib/legal.ts](src/lib/legal.ts); copyright owners can report a file through [GitHub issues](https://github.com/MLGMiles/WindsMusicReader/issues).
+
 ## Install
 
 1. Get the app
@@ -57,6 +61,7 @@ npm run build:viewer   # rebuild the embedded PDF viewer (after changing src/vie
 npx expo start         # start the dev server (tunnel) and connect a device
 npx tsc --noEmit       # type-check
 npx expo lint          # lint
+npm test               # unit tests (title cleanup, sync merge rules, PDF writer)
 ```
 
 The app's Supabase settings live in `.env.local` (`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY`); never commit it.

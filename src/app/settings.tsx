@@ -27,6 +27,7 @@ import {
   TUNER_KEY_MENU,
 } from "@/components/tool-panels";
 import { makeBackup, readBackup } from "@/lib/backup";
+import { COPYRIGHT_NOTICE } from "@/lib/legal";
 import { usePractice } from "@/lib/practice-context";
 import { deleteAllRecordings, loadRecordings, recordingFile } from "@/lib/recordings";
 import { BUILT_IN_SOUNDS } from "@/lib/storage";
@@ -147,6 +148,11 @@ function AboutSection() {
           {String(library.scores.length)}
         </Text>
       </Row>
+      <Button label="Legal, Copyright & Privacy" onPress={() => router.push("/legal")} />
+      <Text textStyle={SECONDARY}>
+        Only add and share sheet music you have the right to use. Don’t use this app for pirated or
+        illegally obtained music; you are responsible for your files and the developer is not.
+      </Text>
     </FieldGroup.Section>
   );
 }
@@ -899,6 +905,27 @@ function SyncSection() {
     );
   }
 
+  /** Before an account is created: a reminder about copyright, with a link to the full text. */
+  const agreeToRules = () =>
+    new Promise<boolean>((resolve) =>
+      Alert.alert(
+        "Before you create an account",
+        COPYRIGHT_NOTICE,
+        [
+          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+          {
+            text: "Read More",
+            onPress: () => {
+              resolve(false);
+              router.push("/legal");
+            },
+          },
+          { text: "I Agree", onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) },
+      ),
+    );
+
   if (!sync.email) {
     const credentials = () => {
       const e = email.current.trim();
@@ -941,7 +968,9 @@ function SyncSection() {
           disabled={busy}
           onPress={() =>
             withBusy(async () => {
-              const { needsConfirmation } = await sync.signUp(...credentials());
+              const [e, p] = credentials();
+              if (!(await agreeToRules())) return;
+              const { needsConfirmation } = await sync.signUp(e, p);
               if (needsConfirmation) {
                 Alert.alert(
                   "Check your email",

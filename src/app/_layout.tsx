@@ -205,6 +205,14 @@ function AppStack() {
           }}
         />
         <Stack.Screen
+          name="legal"
+          options={{
+            presentation: "modal",
+            headerShown: true,
+            title: "Legal & Privacy",
+          }}
+        />
+        <Stack.Screen
           name="settings"
           options={{
             presentation: "modal",

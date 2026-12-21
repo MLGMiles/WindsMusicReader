@@ -1,4 +1,4 @@
-import { Redirect } from "expo-router";
+import { Link, Redirect } from "expo-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -170,7 +170,11 @@ function UploadPage() {
       <Text style={webStyles.body}>
         Scores you add here appear on every
         device signed in to this account the next time it syncs (open the app,
-        or tap Sync Now in Settings).
+        or tap Sync Now in Settings). Only upload scores you have the right to use; you are
+        responsible for the files you add.{" "}
+        <Link href="/legal" style={webStyles.link}>
+          Legal &amp; Privacy
+        </Link>
       </Text>
       <Pressable
         onPress={chooseFiles}
