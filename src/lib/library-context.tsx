@@ -12,6 +12,7 @@ import {
 
 import {
   deleteScoreFiles,
+  DEFAULT_SETTINGS,
   DEVICE_SETTINGS,
   EMPTY_LIBRARY,
   importPdf,
@@ -46,6 +47,8 @@ type LibraryContextValue = {
   /** Composer and tags (synced). */
   setScoreMeta: (id: string, meta: { composer?: string; tags?: string[] }) => void;
   deleteScore: (id: string) => void;
+  /** Empties the library (after a different account signs in); device-only settings stay. */
+  clearAccountData: () => void;
   /** Reading position: synced across devices. */
   setLastPage: (id: string, lastPage: number) => void;
   /** Call after saving markings so sync knows they changed. */
@@ -187,8 +190,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       getSetlist: (id) => data.setlists.find((s) => s.id === id),
       importScores,
       addScoreFile,
-      renameScore: (id, title) =>
-        patchScore(id, { title, updatedAt: Date.now() }),
+      renameScore: (id, title) => {
+        const now = Date.now();
+        patchScore(id, { title, updatedAt: now, titleUpdatedAt: now });
+      },
       setScoreMeta: (id, meta) =>
         patchScore(id, {
           composer: meta.composer?.trim() || undefined,
@@ -196,8 +201,18 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           metaUpdatedAt: Date.now(),
         }),
       markOpened: (id) => patchScore(id, { openedAt: Date.now() }, false),
-      nameScore: (id, title) =>
-        patchScore(id, { title, needsName: false, updatedAt: Date.now() }),
+      nameScore: (id, title) => {
+        const now = Date.now();
+        patchScore(id, { title, needsName: false, updatedAt: now, titleUpdatedAt: now });
+      },
+      clearAccountData: () =>
+        // A different account signed in: start empty (device-only settings stay).
+        commit((d) => {
+          const settings = { ...DEFAULT_SETTINGS };
+          for (const key of DEVICE_SETTINGS)
+            (settings as Record<string, unknown>)[key] = d.settings[key];
+          return { ...EMPTY_LIBRARY, settings };
+        }, false),
       deleteScore: (id) => {
         deleteScoreFiles(id);
         const now = Date.now();

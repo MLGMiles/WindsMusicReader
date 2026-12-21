@@ -9,6 +9,7 @@ import {
 } from "react";
 import { AppState, Platform } from "react-native";
 
+import { accountClaimed, subscribeAccount } from "@/lib/account";
 import { syncPractice } from "@/lib/practice-sync";
 import {
   dateKey,
@@ -162,6 +163,23 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // A different account signed in: the previous account's time and notes were removed from this
+  // device, so start from nothing. Any account being claimed lets the sync below start.
+  const [accountTick, setAccountTick] = useState(0);
+  useEffect(
+    () =>
+      subscribeAccount((switched) => {
+        if (switched) {
+          if (saveTimer.current) clearTimeout(saveTimer.current);
+          latest.current = {};
+          setLog({});
+          setOthers({});
+        }
+        setAccountTick((n) => n + 1);
+      }),
+    [],
+  );
+
   // Sync when signed in: at the start, every couple of minutes, and when the app goes to or
   // comes back from the background. Errors (e.g. the tables aren't set up yet) are ignored.
   useEffect(() => {
@@ -170,7 +188,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     let busy = false;
     let stopped = false;
     const run = async () => {
-      if (busy || stopped) return;
+      // Never send this device's time to an account the data hasn't been checked against yet.
+      if (busy || stopped || !accountClaimed(userId)) return;
       busy = true;
       try {
         const result = await syncPractice(userId, latest.current);
@@ -205,7 +224,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       clearInterval(timer);
       sub.remove();
     };
-  }, [userId, loaded]);
+  }, [userId, loaded, accountTick]);
 
   const shown = useMemo(() => {
     if (!userId) return log;

@@ -46,7 +46,8 @@ type RemoteScore = {
   meta?: RemoteMeta | null;
 };
 
-type RemoteMeta = { composer?: string; tags?: string[]; at: number };
+/** `at`: when composer or tags changed; `titleAt`: when the title was last renamed. */
+type RemoteMeta = { composer?: string; tags?: string[]; at: number; titleAt?: number };
 
 type RemoteSetlist = {
   id: string;
@@ -72,6 +73,8 @@ export type SyncResult = {
   tooLarge: string[];
   /** Titles of large scores the user chose not to compress this time; they stay on this device only. */
   skipped: string[];
+  /** Titles of scores that could not be synced this time: a missing file, or a failed download or compression. */
+  failed: string[];
 };
 
 export type SyncProgress = {
@@ -213,13 +216,14 @@ async function uploadPdf(
 /**
  * Uploads a score's PDF, compressing it first when it is over the size limit: each level
  * redraws the pages at a lower resolution. The original on this device is not changed.
- * Returns "uploaded", "compressed" or "tooLarge".
+ * Returns "uploaded", "compressed", "tooLarge", or "failed" when compressing itself failed.
  */
 export async function uploadScore(
   userId: string,
   score: Score,
   onProgress: (message: string, fraction: number) => void,
-): Promise<"uploaded" | "compressed" | "tooLarge"> {
+): Promise<"uploaded" | "compressed" | "tooLarge" | "failed"> {
+  let compressFailed = false;
   let lastSize = scoreFile(score.id).size ?? Infinity;
   if (worthUploading(lastSize)) {
     onProgress(`Uploading “${score.title}”…`, 0);
@@ -239,6 +243,7 @@ export async function uploadScore(
       );
     } catch (error) {
       console.warn(`Compressing "${score.title}" failed`, error);
+      compressFailed = true;
       break;
     }
     const size = copy.size ?? Infinity;
@@ -249,7 +254,7 @@ export async function uploadScore(
     onProgress(`Uploading “${score.title}” (compressed)…`, uploadShare);
     if (await uploadPdf(userId, score.id, copy)) return "compressed";
   }
-  return "tooLarge";
+  return compressFailed ? "failed" : "tooLarge";
 }
 
 async function downloadPdf(userId: string, scoreId: string) {
@@ -312,8 +317,38 @@ function metaOf(score: Score): RemoteMeta {
     ...(score.composer ? { composer: score.composer } : {}),
     ...(score.tags?.length ? { tags: score.tags } : {}),
     at: score.metaUpdatedAt ?? 0,
+    ...(score.titleUpdatedAt ? { titleAt: score.titleUpdatedAt } : {}),
   };
 }
+
+/** The meta both sides should end up with: newer composer and tags, newer rename time. */
+function mergeMeta(local: Score, remote: RemoteMeta | null | undefined): RemoteMeta {
+  const localAt = local.metaUpdatedAt ?? 0;
+  const remoteAt = remote?.at ?? 0;
+  const from =
+    remoteAt > localAt
+      ? { composer: remote?.composer, tags: remote?.tags }
+      : { composer: local.composer, tags: local.tags };
+  const titleAt = Math.max(local.titleUpdatedAt ?? 0, remote?.titleAt ?? 0);
+  return {
+    ...(from.composer ? { composer: from.composer } : {}),
+    ...(from.tags?.length ? { tags: from.tags } : {}),
+    at: Math.max(localAt, remoteAt),
+    ...(titleAt ? { titleAt } : {}),
+  };
+}
+
+/**
+ * When the user last changed the score itself (not just turned a page): used to decide whether
+ * an edit made here should bring back a score deleted on another device.
+ */
+const editedAt = (s: Score) =>
+  Math.max(
+    s.addedAt ?? 0,
+    s.titleUpdatedAt ?? 0,
+    s.metaUpdatedAt ?? 0,
+    s.annotationsUpdatedAt ?? 0,
+  );
 
 function toRemoteScore(score: Score) {
   return {
@@ -439,9 +474,10 @@ function linkDuplicates(target: SyncTarget, remoteScores: RemoteScore[]) {
       (r) =>
         ![...links.values()].includes(r) &&
         titleKey(r.title) === key &&
-        (r.page_count == null ||
-          local.pageCount == null ||
-          r.page_count === local.pageCount),
+        // Both page counts must be known and equal: a title alone could be a different piece.
+        r.page_count != null &&
+        local.pageCount != null &&
+        r.page_count === local.pageCount,
     );
     if (match) links.set(local.id, match);
   }
@@ -459,6 +495,8 @@ function linkDuplicates(target: SyncTarget, remoteScores: RemoteScore[]) {
         ...s,
         id: remote.id,
         updatedAt: Math.min(s.updatedAt ?? 0, remote.updated_at),
+        // The server's title is the one other devices know.
+        titleUpdatedAt: undefined,
       };
     }),
     setlists: d.setlists.map((l) =>
@@ -486,6 +524,7 @@ export async function runSync(
     compressed: [],
     tooLarge: [],
     skipped: [],
+    failed: [],
   };
 
   // Progress: one step for reading the server, one per PDF to upload or download, one for saving.
@@ -505,6 +544,12 @@ export async function runSync(
   /** Uploads a PDF, compressed if needed; false if it is skipped or can't be made small enough, so the rest of the sync carries on. */
   const tryUpload = async (score: Score) => {
     try {
+      // A score whose file is gone can't be uploaded; it must not stop the rest of the sync.
+      if (!scoreFile(score.id).exists) {
+        console.warn(`Missing PDF for "${score.title}"; not uploaded`);
+        result.failed.push(score.title);
+        return false;
+      }
       if (largeIds.has(score.id) && !compressIds.has(score.id)) {
         result.skipped.push(score.title);
         return false;
@@ -512,7 +557,8 @@ export async function runSync(
       const outcome = await uploadScore(userId, score, report);
       if (outcome === "compressed") result.compressed.push(score.title);
       if (outcome === "tooLarge") result.tooLarge.push(score.title);
-      return outcome !== "tooLarge";
+      if (outcome === "failed") result.failed.push(score.title);
+      return outcome !== "tooLarge" && outcome !== "failed";
     } finally {
       done++;
     }
@@ -551,7 +597,7 @@ export async function runSync(
   const toUpload = data.scores.filter((local) => {
     const remote = remoteById.get(local.id);
     // New on this device, or edited here after it was deleted elsewhere.
-    return !remote || (remote.deleted && updatedAt(local) > remote.updated_at);
+    return !remote || (remote.deleted && editedAt(local) > remote.updated_at);
   });
   const toDownload = remoteScores.filter((remote) => {
     const tombstone = data.deleted[`score:${remote.id}`];
@@ -566,7 +612,10 @@ export async function runSync(
 
   const limit = uploadLimit();
   const large: LargeScore[] = toUpload
-    .map((s) => ({ id: s.id, title: s.title, size: scoreFile(s.id).size ?? 0 }))
+    .map((s) => {
+      const file = scoreFile(s.id);
+      return { id: s.id, title: s.title, size: file.exists ? (file.size ?? 0) : 0 };
+    })
     .filter((s) => s.size > limit);
   if (large.length) {
     largeIds = new Set(large.map((s) => s.id));
@@ -582,10 +631,10 @@ export async function runSync(
     const tombstone = data.deleted[`score:${remote.id}`];
 
     if (remote.deleted) {
-      if (local && updatedAt(local) <= remote.updated_at)
+      if (local && editedAt(local) <= remote.updated_at)
         removeLocally.push(remote.id);
       else if (local) {
-        // Edited here after it was deleted elsewhere: bring it back.
+        // Edited here after it was deleted elsewhere (turning pages doesn't count): bring it back.
         if (!(await tryUpload(local))) continue;
         scoreRowsToPush.push({
           ...toRemoteScore(local),
@@ -618,12 +667,20 @@ export async function runSync(
 
     if (!local) {
       report(`Downloading “${remote.title}”…`);
-      await downloadPdf(userId, remote.id);
+      let annotations: Annotations = {};
+      try {
+        await downloadPdf(userId, remote.id);
+        if (remote.annotations_updated_at > 0)
+          annotations = await fetchRemoteAnnotations(remote.id);
+      } catch (error) {
+        // One bad score (e.g. its file is gone from the server) must not block the whole sync.
+        console.warn(`Downloading "${remote.title}" failed`, error);
+        deleteScoreFiles(remote.id);
+        result.failed.push(remote.title);
+        done++;
+        continue;
+      }
       done++;
-      const annotations =
-        remote.annotations_updated_at > 0
-          ? await fetchRemoteAnnotations(remote.id)
-          : {};
       if (Object.keys(annotations).length)
         await saveAnnotations(remote.id, annotations);
       addLocally.push({
@@ -639,6 +696,7 @@ export async function runSync(
               composer: remote.meta.composer,
               tags: remote.meta.tags,
               metaUpdatedAt: remote.meta.at,
+              ...(remote.meta.titleAt ? { titleUpdatedAt: remote.meta.titleAt } : {}),
             }
           : {}),
         // Uploaded from a computer: the app asks for a name (suggesting one from the score).
@@ -648,33 +706,60 @@ export async function runSync(
       continue;
     }
 
+    // The PDF has gone from this device but the server has it: get it back.
+    if (!scoreFile(local.id).exists) {
+      try {
+        await downloadPdf(userId, remote.id);
+      } catch (error) {
+        console.warn(`Downloading "${remote.title}" again failed`, error);
+        result.failed.push(remote.title);
+      }
+    }
+
     const patch: Partial<Score> = {};
     let push: Record<string, unknown> | null = null;
-    if (remote.updated_at > updatedAt(local)) {
+    const remoteNewer = remote.updated_at > updatedAt(local);
+    const localNewer = updatedAt(local) > remote.updated_at;
+    // The title has its own rename time (kept in `meta`), so turning a page on one device
+    // can't undo a rename made on another. Without it (older data) the newer score row wins.
+    const remoteTitleAt = hasMeta ? (remote.meta?.titleAt ?? 0) : 0;
+    const localTitleAt = hasMeta ? (local.titleUpdatedAt ?? 0) : 0;
+    const timed = remoteTitleAt > 0 || localTitleAt > 0;
+    const titleFromRemote = timed ? remoteTitleAt > localTitleAt : remoteNewer;
+    const titleFromLocal = timed ? localTitleAt > remoteTitleAt : localNewer;
+    if (titleFromRemote) {
+      patch.title = remote.title;
+      if (remoteTitleAt) patch.titleUpdatedAt = remoteTitleAt;
+    }
+    if (remoteNewer) {
       Object.assign(patch, {
-        title: remote.title,
         lastPage: remote.last_page,
         updatedAt: remote.updated_at,
       });
       // Named on another device: stop asking here.
       if (local.fromComputer && local.needsName && remote.needs_name === false)
         patch.needsName = false;
-    } else if (updatedAt(local) > remote.updated_at) {
-      push = toRemoteScore(local);
+    } else if (localNewer) {
+      push = toRemoteScore({
+        ...local,
+        title: titleFromRemote ? remote.title : local.title,
+      });
     }
+    /** A row that changes only what this device has newer, keeping the server's other values. */
+    const remoteBase = () =>
+      toRemoteScore({
+        ...local,
+        updatedAt: remote.updated_at,
+        title: titleFromLocal ? local.title : remote.title,
+        lastPage: remote.last_page,
+      });
     const localMarks = local.annotationsUpdatedAt ?? 0;
     if (remote.annotations_updated_at > localMarks) {
       await saveAnnotations(local.id, await fetchRemoteAnnotations(local.id));
       patch.annotationsUpdatedAt = remote.annotations_updated_at;
     } else if (localMarks > remote.annotations_updated_at) {
       push = {
-        ...(push ??
-          toRemoteScore({
-            ...local,
-            updatedAt: remote.updated_at,
-            title: remote.title,
-            lastPage: remote.last_page,
-          })),
+        ...(push ?? remoteBase()),
         annotations: await loadAnnotations(local.id),
         annotations_updated_at: localMarks,
       };
@@ -682,24 +767,18 @@ export async function runSync(
     // Composer and tags: the newer side wins.
     const remoteMetaAt = remote.meta?.at ?? 0;
     const localMetaAt = local.metaUpdatedAt ?? 0;
-    if (hasMeta && remoteMetaAt > localMetaAt) {
-      Object.assign(patch, {
-        composer: remote.meta?.composer,
-        tags: remote.meta?.tags,
-        metaUpdatedAt: remoteMetaAt,
-      });
-      if (push) push.meta = remote.meta;
-    } else if (hasMeta && localMetaAt > remoteMetaAt) {
-      push = {
-        ...(push ??
-          toRemoteScore({
-            ...local,
-            updatedAt: remote.updated_at,
-            title: remote.title,
-            lastPage: remote.last_page,
-          })),
-        meta: metaOf(local),
-      };
+    if (hasMeta) {
+      if (remoteMetaAt > localMetaAt) {
+        Object.assign(patch, {
+          composer: remote.meta?.composer,
+          tags: remote.meta?.tags,
+          metaUpdatedAt: remoteMetaAt,
+        });
+      }
+      // Send the combined meta whenever this device has something newer, or a row is pushed anyway.
+      if (push || localMetaAt > remoteMetaAt || localTitleAt > remoteTitleAt) {
+        push = { ...(push ?? remoteBase()), meta: mergeMeta(local, remote.meta) };
+      }
     }
     if (Object.keys(patch).length) {
       patchLocally.set(local.id, patch);

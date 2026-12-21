@@ -36,6 +36,8 @@ export type Score = {
   tags?: string[];
   /** When composer or tags last changed, for sync. */
   metaUpdatedAt?: number;
+  /** When the title was last changed here or by sync (so a page turn can't undo a rename). */
+  titleUpdatedAt?: number;
 };
 
 /**
@@ -561,11 +563,61 @@ function annotationsFile(id: string) {
   return new File(annotationsDir(), `${id}.json`);
 }
 
+// ---------------------------------------------------------------------------
+// Safe JSON files: written to a ".tmp" file and moved into place, so a crash while saving can't
+// leave a half-written file. A file that can't be read is kept as ".corrupt" instead of being
+// silently replaced by the next save.
+
+const writeQueues = new Map<string, Promise<unknown>>();
+
+function tempFile(file: File) {
+  return new File(file.parentDirectory, `${file.name}.tmp`);
+}
+
+/** Writes text to a file in one piece; writes to the same file are done one after another. */
+function writeFileSafely(file: File, text: string) {
+  const previous = writeQueues.get(file.uri) ?? Promise.resolve();
+  const run = previous
+    .catch(() => {})
+    .then(async () => {
+      const tmp = tempFile(file);
+      if (tmp.exists) tmp.delete();
+      tmp.create();
+      await tmp.write(text);
+      if (file.exists) file.delete();
+      tmp.moveSync(file);
+    });
+  writeQueues.set(file.uri, run);
+  return run;
+}
+
+/** Reads a JSON file (or the copy a save was interrupted on); undefined if there is none. */
+async function readJsonFile<T>(file: File): Promise<T | undefined> {
+  for (const candidate of [file, tempFile(file)]) {
+    if (!candidate.exists) continue;
+    try {
+      return JSON.parse(await candidate.text()) as T;
+    } catch (error) {
+      console.warn(`Could not read ${candidate.name}`, error);
+      if (candidate.uri === file.uri) {
+        try {
+          const kept = new File(file.parentDirectory, `${file.name}.corrupt`);
+          if (kept.exists) kept.delete();
+          file.copySync(kept);
+        } catch {
+          // Keeping a copy is only a precaution.
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
 export async function loadLibrary(): Promise<LibraryData> {
   const file = libraryFile();
-  if (!file.exists) return EMPTY_LIBRARY;
   try {
-    const data = JSON.parse(await file.text()) as LibraryData;
+    const data = await readJsonFile<LibraryData>(file);
+    if (!data) return EMPTY_LIBRARY;
     return {
       version: 1,
       scores: data.scores ?? [],
@@ -591,9 +643,7 @@ export async function loadLibrary(): Promise<LibraryData> {
 }
 
 export async function saveLibrary(data: LibraryData) {
-  const file = libraryFile();
-  if (!file.exists) file.create();
-  await file.write(JSON.stringify(data));
+  await writeFileSafely(libraryFile(), JSON.stringify(data));
 }
 
 /**
@@ -669,9 +719,14 @@ export function titleCase(title: string) {
       const last = index === words.length - 1;
       afterBreak = /[:\-–—|]$/.test(part) || /^[-–—|]$/.test(part);
       const previous = words[index - 1]?.toLowerCase();
-      return part
-        .split("-")
-        .map((piece, i) => fixWord(piece, { first: first && i === 0, last, previous, shouting }))
+      const pieces = part.split("-");
+      return pieces
+        .map((piece, i) => {
+          // "B-flat", "F-sharp": the accidental stays lowercase after the key letter.
+          if (i > 0 && /^(?:flat|sharp)$/i.test(piece) && /^[a-g]$/i.test(pieces[0]))
+            return piece.toLowerCase();
+          return fixWord(piece, { first: first && i === 0, last, previous, shouting });
+        })
         .join("-");
     })
     .join("");
@@ -687,7 +742,8 @@ function fixWord(
   const bare = core.replace(/\.$/, "");
   // Key letters after "in": "in a minor" → "in A Minor", "in b-flat" → "in B-flat".
   if (/^[a-g]$/i.test(bare) && previous === "in") return lead + core.toUpperCase() + tail;
-  if (ROMAN.test(bare) && (bare.length > 1 || bare === "I")) return lead + core.toUpperCase() + tail;
+  // A single capital I, V or X is a numeral ("Symphony V in E"); a lowercase "v" is "versus".
+  if (ROMAN.test(bare) && (bare.length > 1 || bare === "I" || bare === "V" || bare === "X")) return lead + core.toUpperCase() + tail;
   // Keep acronyms and mixed case (BWV, IMSLP, iPad, McCartney), unless the whole title is in capitals.
   if (!shouting && /[A-Z]/.test(core.slice(1))) return word;
   const lower = core.toLocaleLowerCase();
@@ -759,18 +815,14 @@ export function dateKey(date: Date) {
 
 export async function loadPracticeLog(): Promise<PracticeLog> {
   try {
-    const file = practiceFile();
-    if (!file.exists) return {};
-    return JSON.parse(await file.text()) as PracticeLog;
+    return (await readJsonFile<PracticeLog>(practiceFile())) ?? {};
   } catch {
     return {};
   }
 }
 
 export async function savePracticeLog(log: PracticeLog) {
-  const file = practiceFile();
-  if (!file.exists) file.create();
-  await file.write(JSON.stringify(log));
+  await writeFileSafely(practiceFile(), JSON.stringify(log));
 }
 
 /**
@@ -786,7 +838,28 @@ export function moveScoreFiles(fromId: string, toId: string) {
   for (const [from, to] of pairs) {
     if (!from.exists) continue;
     if (to.exists) to.delete();
-    from.move(to);
+    from.moveSync(to);
+  }
+}
+
+/**
+ * Deletes everything of the previous account's on this device: scores, markings, thumbnails,
+ * the practice log and recordings. Settings and custom sounds stay (they belong to the device).
+ */
+export function clearUserFiles() {
+  for (const dir of [
+    scoresDir(),
+    annotationsDir(),
+    thumbnailsDir(),
+    new Directory(Paths.document, "recordings"),
+  ]) {
+    if (dir.exists) dir.delete();
+  }
+  for (const name of ["practice-log.json", "recordings.json"]) {
+    for (const suffix of ["", ".tmp", ".corrupt"]) {
+      const file = new File(Paths.document, `${name}${suffix}`);
+      if (file.exists) file.delete();
+    }
   }
 }
 
@@ -801,10 +874,8 @@ export async function readScoreBase64(id: string) {
 }
 
 export async function loadAnnotations(id: string): Promise<Annotations> {
-  const file = annotationsFile(id);
-  if (!file.exists) return {};
   try {
-    return JSON.parse(await file.text()) as Annotations;
+    return (await readJsonFile<Annotations>(annotationsFile(id))) ?? {};
   } catch {
     return {};
   }
@@ -812,9 +883,7 @@ export async function loadAnnotations(id: string): Promise<Annotations> {
 
 export async function saveAnnotations(id: string, annotations: Annotations) {
   ensureDir(annotationsDir());
-  const file = annotationsFile(id);
-  if (!file.exists) file.create();
-  await file.write(JSON.stringify(annotations));
+  await writeFileSafely(annotationsFile(id), JSON.stringify(annotations));
 }
 
 /** Replaces a score's thumbnail with a copy of an image file (e.g. a picked photo). */
@@ -822,7 +891,7 @@ export function saveThumbnailFromFile(id: string, sourceUri: string) {
   ensureDir(thumbnailsDir());
   const file = thumbnailFile(id);
   if (file.exists) file.delete();
-  new File(sourceUri).copy(file);
+  new File(sourceUri).copySync(file);
 }
 
 /** Saves a JPEG thumbnail given as base64 (without the data: URL prefix). */

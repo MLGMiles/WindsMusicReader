@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Alert, AppState } from "react-native";
 
+import { claimAccount } from "@/lib/account";
 import { useLibrary } from "@/lib/library-context";
 import { supabase } from "@/lib/supabase";
 import {
@@ -126,6 +127,17 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const warnAboutFailed = (titles: string[]) => {
+    const fresh = titles.filter((title) => !warned.current.has(`failed:${title}`));
+    if (!fresh.length) return;
+    for (const title of fresh) warned.current.add(`failed:${title}`);
+    Alert.alert(
+      fresh.length === 1 ? "A score couldn’t sync" : "Some scores couldn’t sync",
+      `${fresh.map((title) => `• ${title}`).join("\n")}\n\n` +
+        "Their files are missing on this device or on the server, or couldn’t be downloaded or compressed. The rest of your library synced; this will be tried again on the next sync.",
+    );
+  };
+
   /**
    * Answers about large scores in this session, so automatic syncs don't ask again.
    * Cancel counts as skip for later automatic syncs; Sync Now asks again.
@@ -190,6 +202,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
             lastResult: result,
           });
           warnAboutUnsyncable(result.tooLarge);
+          warnAboutFailed(result.failed);
         } while (again.current);
       } catch (error) {
         if (error instanceof SyncCancelled) {
@@ -218,11 +231,17 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     syncNow();
   });
 
+  const claim = useEffectEvent((userId: string) => {
+    if (claimAccount(userId)) library.clearAccountData();
+  });
+
   const signedInUser = session?.user.id;
 
   // Sync on sign-in / app start, and whenever the app returns to the foreground.
   useEffect(() => {
     if (!signedInUser || !library.loaded) return;
+    // A different account than the one this device's data belongs to: remove that data first.
+    claim(signedInUser);
     autoSync();
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") autoSync();

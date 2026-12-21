@@ -3,6 +3,7 @@ import { Directory, File, FileMode, Paths } from "expo-file-system";
 import {
   type Annotations,
   dateKey,
+  deleteScoreFiles,
   ensureScoresDir,
   loadAnnotations,
   loadPracticeLog,
@@ -256,6 +257,8 @@ export type RestoreResult = {
   setlists: Setlist[];
   practiceLog: PracticeLog;
   skipped: number;
+  /** Scores in the backup that couldn't be restored (no PDF in the zip, or it couldn't be written). */
+  missing: number;
 };
 
 /**
@@ -278,23 +281,36 @@ export async function readBackup(
     if (manifest.app !== "Winds Music Reader")
       throw new Error("This zip isn’t a Winds Music Reader backup.");
     const byName = new Map(entries.map((e) => [e.name, e]));
+    const backedUp = manifest.scores ?? [];
     ensureScoresDir();
     const restored: Score[] = [];
     let skipped = 0;
-    for (const [i, score] of manifest.scores.entries()) {
+    let missing = 0;
+    for (const [i, score] of backedUp.entries()) {
       if (existingIds.has(score.id)) {
         skipped++;
         continue;
       }
-      const entry = byName.get(manifest.files[score.id] ?? "");
-      if (!entry) continue;
-      onProgress(`Restoring “${score.title}” (${i + 1} of ${manifest.scores.length})…`);
-      const pdf = scoreFile(score.id);
-      if (pdf.exists) pdf.delete();
-      pdf.create();
-      await pdf.write(await readEntry(handle, entry));
-      const marks = manifest.annotations[score.id];
-      if (marks) await saveAnnotations(score.id, marks);
+      const entry = byName.get(manifest.files?.[score.id] ?? "");
+      if (!entry) {
+        missing++;
+        continue;
+      }
+      onProgress(`Restoring “${score.title}” (${i + 1} of ${backedUp.length})…`);
+      try {
+        const pdf = scoreFile(score.id);
+        if (pdf.exists) pdf.delete();
+        pdf.create();
+        await pdf.write(await readEntry(handle, entry));
+        const marks = manifest.annotations?.[score.id];
+        if (marks) await saveAnnotations(score.id, marks);
+      } catch (error) {
+        // Don't leave a half-written score behind; carry on with the others.
+        console.warn(`Restoring "${score.title}" failed`, error);
+        deleteScoreFiles(score.id);
+        missing++;
+        continue;
+      }
       restored.push({
         ...score,
         // Made again on this device.
@@ -308,6 +324,7 @@ export async function readBackup(
       setlists: manifest.setlists ?? [],
       practiceLog: manifest.practiceLog ?? {},
       skipped,
+      missing,
     };
   } finally {
     handle.close();

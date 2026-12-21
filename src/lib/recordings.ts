@@ -55,26 +55,40 @@ export async function addRecording(
   const extension = source.extension || ".m4a";
   const id = newId();
   const recording: Recording = { id, ...info, file: `${id}${extension}` };
-  source.move(new File(dir, recording.file));
-  const list = await loadRecordings();
-  await saveRecordings([...list, recording]);
+  source.moveSync(new File(dir, recording.file));
+  await inTurn(async () => {
+    const list = await loadRecordings();
+    await saveRecordings([...list, recording]);
+  });
   return recording;
 }
 
 export async function deleteRecording(id: string) {
-  const list = await loadRecordings();
-  const gone = list.find((r) => r.id === id);
-  if (gone) {
-    const file = recordingFile(gone);
-    if (file.exists) file.delete();
-  }
-  await saveRecordings(list.filter((r) => r.id !== id));
+  await inTurn(async () => {
+    const list = await loadRecordings();
+    const gone = list.find((r) => r.id === id);
+    if (gone) {
+      const file = recordingFile(gone);
+      if (file.exists) file.delete();
+    }
+    await saveRecordings(list.filter((r) => r.id !== id));
+  });
 }
 
 export async function deleteAllRecordings() {
-  const dir = recordingsDir();
-  if (dir.exists) dir.delete();
-  await saveRecordings([]);
+  await inTurn(async () => {
+    const dir = recordingsDir();
+    if (dir.exists) dir.delete();
+    await saveRecordings([]);
+  });
+}
+
+/** Changes to the index run one after another, so two at once can't lose an entry. */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const run = turn.catch(() => {}).then(change);
+  turn = run;
+  return run;
 }
 
 /** Total size of all recordings, in bytes. */

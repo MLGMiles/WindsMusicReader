@@ -91,6 +91,10 @@ export function useShareSetlist() {
             throw new Error(
               `“${score.title}” is too large for your upload limit, so it can’t be shared.`,
             );
+          if (uploaded === "failed")
+            throw new Error(
+              `“${score.title}” couldn’t be compressed to fit your upload limit, so it can’t be shared.`,
+            );
           signed = await bucket.createSignedUrl(path, DAYS * 86400);
         }
         if (signed.error || !signed.data) throw new Error(signed.error?.message ?? "No link");

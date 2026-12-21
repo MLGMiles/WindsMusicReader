@@ -65,7 +65,8 @@ export async function exportScorePdf(
           onProgress?.(pages.filter(Boolean).length, total);
           break;
         case "exportDone":
-          if (pages.filter(Boolean).length !== total) reject(new Error("Some pages are missing."));
+          if (total === 0) reject(new Error("This score has no pages to export."));
+          else if (pages.filter(Boolean).length !== total) reject(new Error("Some pages are missing."));
           else resolve(buildImagePdf(pages));
           break;
         case "exportError":

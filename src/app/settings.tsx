@@ -1104,6 +1104,9 @@ function BackupSection() {
         [
           `${result.scores.length} score${result.scores.length === 1 ? "" : "s"} added.`,
           result.skipped ? `${result.skipped} already on this device (kept as they are).` : "",
+          result.missing
+            ? `${result.missing} couldn’t be restored (their PDF is missing from the backup or couldn’t be saved).`
+            : "",
           "Setlists and the practice log were added too.",
         ]
           .filter(Boolean)
