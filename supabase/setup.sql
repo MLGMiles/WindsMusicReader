@@ -180,3 +180,66 @@ as $$
 $$;
 revoke all on function public.get_shared_setlist(text) from public;
 grant execute on function public.get_shared_setlist(text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Account deletion. The app first removes the user's PDFs through the Storage API (deleting rows
+-- here would leave the files behind), then calls this, which removes the account; every table
+-- above is set to cascade, so scores, setlists, settings, practice log and shares go with it.
+create or replace function public.delete_my_account()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not signed in';
+  end if;
+  delete from auth.users where id = auth.uid();
+end;
+$$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Limits, so one account can't fill the project. Edit the numbers to suit your plan.
+-- 1) Total PDF storage per user: 1 GB (the Free plan's whole allowance is 1 GB; lower this if
+--    you expect several users).
+drop policy if exists "Upload own score files" on storage.objects;
+create policy "Upload own score files" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'scores'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (
+      select coalesce(sum((o.metadata ->> 'size')::bigint), 0)
+      from storage.objects o
+      where o.bucket_id = 'scores'
+        and (storage.foldername(o.name))[1] = (select auth.uid())::text
+    ) < 1073741824
+  );
+
+-- 2) Sizes of text columns. "not valid" applies them to new and changed rows only.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'scores_title_length') then
+    alter table public.scores
+      add constraint scores_title_length check (char_length(title) <= 500) not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'scores_annotations_size') then
+    alter table public.scores
+      add constraint scores_annotations_size check (pg_column_size(annotations) <= 20000000) not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'setlists_name_length') then
+    alter table public.setlists
+      add constraint setlists_name_length check (char_length(name) <= 500) not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'practice_notes_length') then
+    alter table public.practice_notes
+      add constraint practice_notes_length check (char_length(note) <= 5000) not valid;
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'user_settings_size') then
+    alter table public.user_settings
+      add constraint user_settings_size check (pg_column_size(settings) <= 200000) not valid;
+  end if;
+end $$;

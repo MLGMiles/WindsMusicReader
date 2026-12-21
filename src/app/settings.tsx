@@ -796,7 +796,12 @@ function SyncSection() {
   const sync = useSync();
   const email = useRef("");
   const password = useRef("");
+  const code = useRef("");
+  const newPassword = useRef("");
   const [busy, setBusy] = useState(false);
+  /** Signing in, asking for a password-reset code, or entering the code with a new password. */
+  const [mode, setMode] = useState<"signIn" | "forgot" | "code">("signIn");
+  const [resetEmail, setResetEmail] = useState("");
 
   if (!sync.configured) {
     return (
@@ -823,6 +828,76 @@ function SyncSection() {
       setBusy(false);
     }
   };
+
+  if (!sync.email && mode === "forgot") {
+    return (
+      <FieldGroup.Section title="Sync">
+        <Text textStyle={SECONDARY}>
+          Enter your account’s email and we’ll send you a 6-digit code for choosing a new password.
+        </Text>
+        <TextInput
+          placeholder="Email"
+          keyboardType="email-address"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="email"
+          onChangeText={(text) => (email.current = text)}
+        />
+        <Button
+          label={busy ? "Sending…" : "Send Code"}
+          disabled={busy}
+          onPress={() =>
+            withBusy(async () => {
+              const e = email.current.trim();
+              if (!e) throw new Error("Enter your email.");
+              await sync.requestPasswordReset(e);
+              setResetEmail(e);
+              setMode("code");
+            })
+          }
+        />
+        <Button label="Back to Sign In" variant="text" onPress={() => setMode("signIn")} />
+      </FieldGroup.Section>
+    );
+  }
+
+  if (!sync.email && mode === "code") {
+    return (
+      <FieldGroup.Section title="Sync">
+        <Text textStyle={SECONDARY}>
+          {`If ${resetEmail} has an account, a 6-digit code is on its way. Enter it with your new password.`}
+        </Text>
+        <TextInput
+          placeholder="6-digit code"
+          keyboardType="number-pad"
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={(text) => (code.current = text)}
+        />
+        <TextInput
+          placeholder="New password"
+          secureTextEntry
+          autoComplete="new-password"
+          onChangeText={(text) => (newPassword.current = text)}
+        />
+        <Button
+          label={busy ? "Saving…" : "Set New Password"}
+          disabled={busy}
+          onPress={() =>
+            withBusy(async () => {
+              if (!code.current.trim() || newPassword.current.length < 6)
+                throw new Error("Enter the code and a new password of at least 6 characters.");
+              await sync.resetPassword(resetEmail, code.current, newPassword.current);
+              setMode("signIn");
+              Alert.alert("Password changed", "You’re signed in with your new password.");
+            })
+          }
+        />
+        <Button label="Send a New Code" variant="text" onPress={() => setMode("forgot")} />
+        <Button label="Back to Sign In" variant="text" onPress={() => setMode("signIn")} />
+      </FieldGroup.Section>
+    );
+  }
 
   if (!sync.email) {
     const credentials = () => {
@@ -859,6 +934,7 @@ function SyncSection() {
           disabled={busy}
           onPress={() => withBusy(() => sync.signIn(...credentials()))}
         />
+        <Button label="Forgot Password?" variant="text" onPress={() => setMode("forgot")} />
         <Button
           label="Create Account"
           variant="text"
@@ -952,6 +1028,31 @@ function SyncSection() {
           retryLargeFiles();
           sync.syncNow({ ask: true, manual: true });
         }}
+      />
+      <Button
+        label="Delete Account…"
+        variant="text"
+        onPress={() =>
+          Alert.alert(
+            "Delete your account?",
+            "This permanently deletes your account and everything stored for it on the server: synced scores and markings, setlists, settings, practice log and shared setlists. Scores already on this device stay. This can’t be undone.",
+            [
+              { text: "Cancel", style: "cancel" },
+              {
+                text: "Delete Account",
+                style: "destructive",
+                onPress: () =>
+                  withBusy(async () => {
+                    await sync.deleteAccount();
+                    Alert.alert(
+                      "Account deleted",
+                      "Your account and its server data are gone. Your scores are still on this device.",
+                    );
+                  }),
+              },
+            ],
+          )
+        }
       />
       <Button
         label="Sign Out"

@@ -10,9 +10,9 @@ import {
 } from "react";
 import { Alert, AppState } from "react-native";
 
-import { claimAccount } from "@/lib/account";
+import { claimAccount, releaseAccount } from "@/lib/account";
 import { useLibrary } from "@/lib/library-context";
-import { supabase } from "@/lib/supabase";
+import { SCORES_BUCKET, supabase } from "@/lib/supabase";
 import {
   type LargeScore,
   runSync,
@@ -44,6 +44,12 @@ type SyncContextValue = {
     password: string,
   ) => Promise<{ needsConfirmation: boolean }>;
   signOut: () => Promise<void>;
+  /** Emails a 6-digit code for choosing a new password. */
+  requestPasswordReset: (email: string) => Promise<void>;
+  /** Checks the emailed code and sets the new password (which also signs in). */
+  resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
+  /** Deletes the account, everything stored for it on the server, and signs out. Local scores stay. */
+  deleteAccount: () => Promise<void>;
   /**
    * Sync now. `ask` asks again about large files even if the user already answered this session;
    * `manual` marks a sync the user started, which shows a progress bar.
@@ -94,6 +100,8 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const again = useRef(false);
   /** Whether the sync in progress (or the next one) was asked for by the user. */
   const manualRun = useRef(false);
+  /** True while the account is being deleted, so no sync uploads anything again. */
+  const deleting = useRef(false);
 
   useEffect(() => {
     if (!supabase) return;
@@ -162,7 +170,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     manual = false,
   }: { ask?: boolean; manual?: boolean } = {}) => {
     const userId = session?.user.id;
-    if (!supabase || !userId || !library.loaded) return;
+    if (!supabase || !userId || !library.loaded || deleting.current) return;
     if (ask) largeChoices.current.clear();
     if (running.current) {
       // A sync is in progress: run once more afterwards to pick up newer changes.
@@ -339,6 +347,52 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     signOut: async () => {
       await supabase?.auth.signOut();
       setStatus({ state: "idle" });
+    },
+    requestPasswordReset: async (email) => {
+      if (!supabase) return;
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      if (error) throw error;
+    },
+    resetPassword: async (email, code, newPassword) => {
+      if (!supabase) return;
+      const verified = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code.replace(/\s+/g, ""),
+        type: "recovery",
+      });
+      if (verified.error) throw verified.error;
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+    },
+    deleteAccount: async () => {
+      const userId = session?.user.id;
+      if (!supabase || !userId) return;
+      deleting.current = true;
+      try {
+        // Let a running sync finish first, so it can't upload files after they are removed.
+        await running.current?.catch(() => {});
+        const bucket = supabase.storage.from(SCORES_BUCKET);
+        for (let guard = 0; guard < 1000; guard++) {
+          const { data, error } = await bucket.list(userId, { limit: 100 });
+          if (error) throw new Error(error.message);
+          if (!data?.length) break;
+          const removed = await bucket.remove(data.map((file) => `${userId}/${file.name}`));
+          if (removed.error) throw new Error(removed.error.message);
+        }
+        const { error } = await supabase.rpc("delete_my_account");
+        if (error)
+          throw new Error(
+            /delete_my_account|function|schema cache/i.test(error.message)
+              ? "Deleting accounts isn’t set up on the server yet. Run the newest supabase/setup.sql in Supabase → SQL Editor."
+              : error.message,
+          );
+        // The scores on this device stay; they just aren't tied to an account any more.
+        releaseAccount();
+        await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+        setStatus({ state: "idle" });
+      } finally {
+        deleting.current = false;
+      }
     },
     syncNow,
   };

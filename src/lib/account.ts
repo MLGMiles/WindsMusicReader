@@ -29,6 +29,15 @@ export function accountClaimed(userId: string) {
   }
 }
 
+/** Forget which account the data belongs to (the account was deleted); the next sign-in keeps it. */
+export function releaseAccount() {
+  try {
+    kvStorage.removeItem(KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}
+
 /**
  * Call when a user is signed in, before anything is synced. Returns true if a different
  * account's data was removed from this device.

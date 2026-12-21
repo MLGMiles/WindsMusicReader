@@ -21,6 +21,30 @@ By default Supabase emails a confirmation link when you create an account. To si
 straight away instead: **Authentication** → **Sign In / Providers** → **Email** → turn off
 **Confirm email** → **Save**.
 
+## 3b. Password reset emails
+
+The app resets a forgotten password with a 6-digit code (no web page needed). In Supabase open
+**Authentication** → **Email Templates** → **Reset Password** and put the code in the message, for
+example:
+
+```html
+<h2>Reset your password</h2>
+<p>Your Winds Music Reader code is: <strong>{{ .Token }}</strong></p>
+```
+
+The built-in email service only sends a few messages an hour; for real users add your own
+SMTP server under **Project Settings** → **Authentication** → **SMTP Settings**.
+
+## 3c. Limits and account deletion
+
+Running `supabase/setup.sql` (again, after updating the app) also adds:
+
+- `delete_my_account()`, which **Settings → Sync → Delete Account…** uses to remove an account and
+  all its data;
+- a 1 GB limit of PDF storage per user and size limits on text columns (edit the numbers at the
+  bottom of the file);
+- the `error_reports` table that receives crash reports (see "Crash reports" below).
+
 ## 4. Connect the app
 
 1. In Supabase, copy:
