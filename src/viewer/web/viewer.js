@@ -236,12 +236,17 @@ function cacheKey(index, slotW, slotH) {
   return `${index}@${Math.round(slotW)}x${Math.round(slotH)}${cropping() ? "c" : ""}`;
 }
 
+/** A page that's on screen right now (never free its pixels). */
+const onScreen = (entry) => !!entry.el?.isConnected;
+
+/** Frees a page's pixels once it has been dropped from the cache and isn't on screen. */
 function releaseEntry(entry) {
   // Still rendering: let it finish first, then free it.
   if (!entry.canvas) {
     entry.ready?.then(() => releaseEntry(entry)).catch(() => {});
     return;
   }
+  if (cache.get(entry.key) === entry || onScreen(entry)) return;
   // iOS keeps canvas memory around unless the canvas is shrunk explicitly.
   entry.canvas.width = entry.canvas.height = 0;
   entry.ink.width = entry.ink.height = 0;
@@ -250,7 +255,8 @@ function releaseEntry(entry) {
 function trimCache(keep) {
   for (const [key, entry] of cache) {
     if (cache.size <= MAX_CACHED) break;
-    if (keep.has(key)) continue;
+    // Pages still being drawn may be about to go on screen (a quick second page turn).
+    if (keep.has(key) || !entry.canvas || onScreen(entry)) continue;
     cache.delete(key);
     releaseEntry(entry);
   }
