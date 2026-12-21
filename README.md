@@ -1,56 +1,78 @@
-# Welcome to your Expo app 👋
+# Winds Music Reader
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+An iPhone and iPad app for reading, marking and practicing sheet music. Load your scores, draw on them, track your practice, and sync everything between your devices and a computer web page.
 
-## Get started
+## Features
 
-1. Install dependencies
+**Reading and marking**
 
-   ```bash
-   npm install
-   ```
+- PDF sheet music reader with page-by-page or continuous scroll, half-page turns and two-page spreads
+- Markup tools: pencil, text, links, hairpins and stamps, in several colors — synced across devices
+- Marking layers: keep different ink on separate layers, hide or show them; exports skip hidden layers
+- Bookmarks: name a page, jump back to it any time (on the app and on the computer page)
+- Crop white margins: scanned scores show only the music, bigger
+- Performance lock: hides the controls and blocks accidental page turns and drawings while you play (hold the 🔒 badge to unlock)
+- Page-turn pedal / keyboard setting: forward, reversed or off
+- Page bar: a strip of every page at the bottom of the reader; tap one to jump to it
 
-2. Start the app
+**Practice**
 
-   ```bash
-   npx expo start
-   ```
+- Practice log: every day you open the app, timed per piece
+- Practice notes per day
+- Record yourself per score: listen back, share the recording or delete it
+- Tools: metronome, tuner, timer and drone, in their own windows
+- Practice colors: each day of the month gets its own color
 
-In the output, you'll find options to open the app in a
+**Library**
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- Your scores with composer, tags and full-text search, plus filter menus
+- Setlists: ordered lists of your scores to play through, one after the other
+- Share a setlist with bandmates: a 30-day code they open from their own app; they get the pieces and your markings
+- Scan new scores from the camera, with straightening and margin cleanup
+- Backup everything to a .zip (scores, markings, setlists, practice log) and restore it on any device
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+**Sync and computer access**
 
-## Get a fresh project
+- Your library, markings, practice log and composers/tags sync through Supabase, so a second device picks up where the other left off
+- A computer web page (hosted on EAS Hosting) shows your scores, your markings, bookmarks, the practice log, and lets you download scores
+- Export a score to PDF, with your markings drawn on it
 
-When you're ready, run:
+## Install
+
+1. Get the app
+   - Download the latest **Winds Music Reader** [release](https://github.com/MLGMiles/WindsMusicReader/releases) — the IPA is attached to it.
+   - Install it on your iPhone or iPad with [Sideloadly](https://sideloadly.com) (or AltStore) using your Apple ID. It's an unsigned build, so iOS removes it after 7 days; install the newest release to renew it.
+2. Set up Supabase (for sync and the computer page — the app works without it, just locally)
+   - Create a free account at [supabase.com](https://supabase.com) and a new project.
+   - Open the project's SQL editor and run `supabase/setup.sql` from this repo.
+   - Create a private storage bucket called `scores`.
+   - Open [supabase/setup.sql](supabase/setup.sql) and [SYNC_SETUP.md](SYNC_SETUP.md) for the full setup.
+3. Sign in in the app with the Supabase email login, and your scores, markings and practice log start syncing.
+
+## Develop
 
 ```bash
-npm run reset-project
+npm install            # install the dependencies
+npm run build:viewer   # rebuild the embedded PDF viewer (after changing src/viewer/web/)
+npx expo start         # start the dev server (tunnel) and connect a device
+npx tsc --noEmit       # type-check
+npx expo lint          # lint
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The app's Supabase settings live in `.env.local` (`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY`); never commit it.
 
-### Other setup steps
+The computer web page is the web export of the same app:
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```bash
+npm run deploy:web     # rebuild and redeploy it to EAS Hosting
+```
 
-## Learn more
+### Project layout
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- `src/app` — screens (Expo Router): reader, library, setlists, practice, settings, web pages
+- `src/viewer/web` — the embedded PDF.js reader (a web view inside the app; `npm run build:viewer` bundles it)
+- `src/components` — shared UI (reader controls, page bar, tools, practice, …)
+- `src/lib` — storage, sync, practice, recordings, backups, sharing
+- `supabase/setup.sql` — the database schema (run it in your Supabase project)
+- `release-notes` — the notes attached to each GitHub release
+- `.github/workflows/ios-unsigned.yml` — builds the unsigned IPA and publishes a release on version tags
