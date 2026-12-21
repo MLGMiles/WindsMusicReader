@@ -67,6 +67,8 @@ Steps:
 3. Open the IPA in your signing tool, choose your `.p12` (and enter its password) and your `.mobileprovision`, and sign it.
 4. Install the signed IPA on your device.
 
+**Don't have a developer membership?** Some third-party services sell signing certificates for sideloading, for example [NEOSTORE.CC](https://neostore.cc). Buy one, then sign the IPA with it as above, or follow the service's own instructions. These services are not affiliated with this project and I don't endorse or guarantee them: read their terms first, expect to share your device's UDID, and know that a certificate can be revoked, which stops the app opening until you re-sign it. You buy and use them at your own risk. Your scores are stored on your device, so back them up (Settings → Backup) before relying on any signing method.
+
 The profile's app ID has to match the app's bundle identifier (`com.mlgmiles.windsmusicreader`), or your signing tool has to change the bundle identifier when it signs. Keep your `.p12` and its password private, and never commit them to a repository.
 
 ### Who runs what
