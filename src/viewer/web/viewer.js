@@ -237,6 +237,11 @@ function cacheKey(index, slotW, slotH) {
 }
 
 function releaseEntry(entry) {
+  // Still rendering: let it finish first, then free it.
+  if (!entry.canvas) {
+    entry.ready?.then(() => releaseEntry(entry)).catch(() => {});
+    return;
+  }
   // iOS keeps canvas memory around unless the canvas is shrunk explicitly.
   entry.canvas.width = entry.canvas.height = 0;
   entry.ink.width = entry.ink.height = 0;
@@ -2105,9 +2110,14 @@ window.viewer = {
   setCrop(crop) {
     if (state.crop === !!crop) return;
     state.crop = !!crop;
-    for (const entry of cache.values()) releaseEntry(entry);
+    // Draw the new pages before freeing the old ones, so the page on screen never goes blank.
+    const old = [...cache.values()];
     cache.clear();
-    show();
+    Promise.resolve(show())
+      .catch(() => {})
+      .finally(() => {
+        for (const entry of old) releaseEntry(entry);
+      });
   },
   /** Keyboard / page-turn pedal: "pages", "swapped" or "off". */
   setKeys(mode) {
