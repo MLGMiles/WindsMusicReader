@@ -52,29 +52,14 @@ You don't need to set anything up. The released app is already connected to the 
 
 ### Optional: sign the IPA with your own certificate
 
-Sideloading with a free Apple ID works, but the app expires after 7 days. If you have a paid [Apple Developer Program](https://developer.apple.com/programs/) membership, you can sign the IPA yourself and it lasts much longer (up to a year, until your certificate or profile expires).
-
-You need:
-
-- a signing certificate exported as a `.p12` file, with its password;
-- a provisioning profile (`.mobileprovision`) that includes your certificate and the devices you'll install on;
-- a tool that re-signs an IPA with those two files.
-
-Steps:
-
-1. Create the certificate and the provisioning profile in your Apple Developer account. <!-- Links to where to get them go here. -->
-2. Download the IPA from the releases page.
-3. Open the IPA in your signing tool, choose your `.p12` (and enter its password) and your `.mobileprovision`, and sign it.
-4. Install the signed IPA on your device.
-
-**Don't have a developer membership?** You can buy a signing certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles) instead:
+Sideloading with a free Apple ID works, but the app expires after 7 days. Signing the IPA with your own certificate can last longer. You can buy a certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles):
 
 1. On your iPhone or iPad, turn on **Developer Mode** (Settings → Privacy & Security → Developer Mode), then restart when asked.
 2. Get your device's **UDID** with the UDID tool on the NEOSTORE site; the certificate is made for your device.
 3. [Buy a certificate](https://neostore.cc/purchase?ref=mlgmiles) and choose a plan.
 4. Download your certificate files (the `.p12` and its password, and the provisioning profile).
 5. Download the Winds Music Reader IPA from the releases page.
-6. Sign the IPA with your certificate, using the signer on the NEOSTORE site or any other signing tool (the steps in the section above).
+6. Open the IPA in the signer on the NEOSTORE site (or any signing tool), choose your `.p12` (and enter its password) and your provisioning profile, and sign it.
 7. Install the signed app on your device.
 
 The site's own [Paid Sideloading Guide](https://neosign.dev/tools/paid-sideloading) walks through each step with screenshots of its tools.
