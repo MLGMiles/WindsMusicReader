@@ -67,7 +67,7 @@ Steps:
 3. Open the IPA in your signing tool, choose your `.p12` (and enter its password) and your `.mobileprovision`, and sign it.
 4. Install the signed IPA on your device.
 
-**Don't have a developer membership?** You can buy a signing certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles) (referral link) instead:
+**Don't have a developer membership?** You can buy a signing certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles) instead:
 
 1. On your iPhone or iPad, turn on **Developer Mode** (Settings → Privacy & Security → Developer Mode), then restart when asked.
 2. Get your device's **UDID** with the UDID tool on the NEOSTORE site; the certificate is made for your device.
