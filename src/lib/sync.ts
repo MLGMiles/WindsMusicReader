@@ -19,6 +19,13 @@ import {
   fullSettingsOrder,
   DEVICE_SETTINGS,
 } from "@/lib/storage";
+import {
+  editedAt,
+  mergeMeta,
+  type RemoteMeta,
+  sameScore,
+  titleSides,
+} from "@/lib/score-merge";
 import { SCORES_BUCKET, supabase } from "@/lib/supabase";
 
 /**
@@ -45,9 +52,6 @@ type RemoteScore = {
   /** Composer and tags, with when they last changed (see supabase/setup.sql). */
   meta?: RemoteMeta | null;
 };
-
-/** `at`: when composer or tags changed; `titleAt`: when the title was last renamed. */
-type RemoteMeta = { composer?: string; tags?: string[]; at: number; titleAt?: number };
 
 type RemoteSetlist = {
   id: string;
@@ -321,35 +325,6 @@ function metaOf(score: Score): RemoteMeta {
   };
 }
 
-/** The meta both sides should end up with: newer composer and tags, newer rename time. */
-function mergeMeta(local: Score, remote: RemoteMeta | null | undefined): RemoteMeta {
-  const localAt = local.metaUpdatedAt ?? 0;
-  const remoteAt = remote?.at ?? 0;
-  const from =
-    remoteAt > localAt
-      ? { composer: remote?.composer, tags: remote?.tags }
-      : { composer: local.composer, tags: local.tags };
-  const titleAt = Math.max(local.titleUpdatedAt ?? 0, remote?.titleAt ?? 0);
-  return {
-    ...(from.composer ? { composer: from.composer } : {}),
-    ...(from.tags?.length ? { tags: from.tags } : {}),
-    at: Math.max(localAt, remoteAt),
-    ...(titleAt ? { titleAt } : {}),
-  };
-}
-
-/**
- * When the user last changed the score itself (not just turned a page): used to decide whether
- * an edit made here should bring back a score deleted on another device.
- */
-const editedAt = (s: Score) =>
-  Math.max(
-    s.addedAt ?? 0,
-    s.titleUpdatedAt ?? 0,
-    s.metaUpdatedAt ?? 0,
-    s.annotationsUpdatedAt ?? 0,
-  );
-
 function toRemoteScore(score: Score) {
   return {
     id: score.id,
@@ -442,14 +417,6 @@ function toRemoteSetlist(setlist: Setlist) {
   };
 }
 
-/** Titles compared loosely: case, spaces and punctuation don't matter. */
-const titleKey = (title: string) =>
-  title
-    .toLowerCase()
-    .replace(/\.pdf$/, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-
 /**
  * Finds never-synced local scores that match a live server score this device doesn't have
  * (same title, and the same page count when both are known) and gives them the server's id,
@@ -468,16 +435,8 @@ function linkDuplicates(target: SyncTarget, remoteScores: RemoteScore[]) {
   const links = new Map<string, RemoteScore>();
   for (const local of data.scores) {
     if (remoteIds.has(local.id)) continue;
-    const key = titleKey(local.title);
-    if (!key || key === "untitled") continue;
     const match = candidates.find(
-      (r) =>
-        ![...links.values()].includes(r) &&
-        titleKey(r.title) === key &&
-        // Both page counts must be known and equal: a title alone could be a different piece.
-        r.page_count != null &&
-        local.pageCount != null &&
-        r.page_count === local.pageCount,
+      (r) => ![...links.values()].includes(r) && sameScore(local, r),
     );
     if (match) links.set(local.id, match);
   }
@@ -724,9 +683,13 @@ export async function runSync(
     // can't undo a rename made on another. Without it (older data) the newer score row wins.
     const remoteTitleAt = hasMeta ? (remote.meta?.titleAt ?? 0) : 0;
     const localTitleAt = hasMeta ? (local.titleUpdatedAt ?? 0) : 0;
-    const timed = remoteTitleAt > 0 || localTitleAt > 0;
-    const titleFromRemote = timed ? remoteTitleAt > localTitleAt : remoteNewer;
-    const titleFromLocal = timed ? localTitleAt > remoteTitleAt : localNewer;
+    const { fromRemote: titleFromRemote, fromLocal: titleFromLocal } = titleSides({
+      hasMeta,
+      remoteNewer,
+      localNewer,
+      remoteTitleAt,
+      localTitleAt,
+    });
     if (titleFromRemote) {
       patch.title = remote.title;
       if (remoteTitleAt) patch.titleUpdatedAt = remoteTitleAt;

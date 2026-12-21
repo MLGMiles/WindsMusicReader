@@ -52,7 +52,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "deploy:web": "node ./scripts/deploy-web.js"
+    "deploy:web": "node ./scripts/deploy-web.js",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/"
   },
   "private": true
 }
