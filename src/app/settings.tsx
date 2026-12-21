@@ -30,6 +30,7 @@ import { makeBackup, readBackup } from "@/lib/backup";
 import { getCaptchaToken } from "@/lib/captcha";
 import { COPYRIGHT_NOTICE } from "@/lib/legal";
 import { usePractice } from "@/lib/practice-context";
+import { ensureReminderPermission, hourLabel } from "@/lib/practice-reminder";
 import { deleteAllRecordings, loadRecordings, recordingFile } from "@/lib/recordings";
 import { BUILT_IN_SOUNDS } from "@/lib/storage";
 import { MAX_SOUND_SECONDS, useTools } from "@/lib/tools-context";
@@ -737,6 +738,17 @@ function PracticeLogSection() {
   const library = useLibrary();
   const goal = library.settings.practiceGoalMinutes;
   const options = GOAL_MINUTES.includes(goal) ? GOAL_MINUTES : [...GOAL_MINUTES, goal].sort((a, b) => a - b);
+  const { practiceReminder, practiceReminderHour } = library.settings;
+  const toggleReminder = async (on: boolean) => {
+    if (on && !(await ensureReminderPermission())) {
+      Alert.alert(
+        "Notifications are off",
+        "Allow notifications for Winds Music Reader in the Settings app to get a daily reminder.",
+      );
+      return;
+    }
+    library.updateSettings({ practiceReminder: on });
+  };
   return (
     <FieldGroup.Section title="Practice Log">
       <Row alignment="center">
@@ -758,6 +770,32 @@ function PracticeLogSection() {
       <Text textStyle={SECONDARY}>
         Days turn red after any practice, shift toward green as you get closer,
         and turn bright green once you reach the goal.
+      </Text>
+      <Switch
+        label="Daily Reminder"
+        value={practiceReminder}
+        onValueChange={toggleReminder}
+      />
+      {practiceReminder ? (
+        <Row alignment="center">
+          <Text>Remind Me At</Text>
+          <Spacer />
+          <Picker
+            selectedValue={practiceReminderHour}
+            onValueChange={(value: number) =>
+              library.updateSettings({ practiceReminderHour: value })
+            }
+            appearance="menu"
+            accessibilityLabel="Reminder time"
+          >
+            {Array.from({ length: 24 }, (_, hour) => (
+              <Picker.Item key={hour} label={hourLabel(hour)} value={hour} />
+            ))}
+          </Picker>
+        </Row>
+      ) : null}
+      <Text textStyle={SECONDARY}>
+        A notification on this device every day, to help you keep your practice streak going.
       </Text>
     </FieldGroup.Section>
   );

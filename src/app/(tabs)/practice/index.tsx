@@ -14,6 +14,7 @@ import { useLibrary } from "@/lib/library-context";
 import { dayColor, dayTextColor } from "@/lib/practice-colors";
 import { formatDuration, usePractice } from "@/lib/practice-context";
 import { dateKey } from "@/lib/storage";
+import { computeStreaks, dayCount } from "@/lib/streaks";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -47,6 +48,8 @@ export default function PracticeLogScreen() {
     total += seconds;
     if (seconds > 0) practicedDays++;
   }
+
+  const streaks = computeStreaks(practice.log, today);
 
   const shift = (by: number) =>
     setMonth(({ year, month: m }) => {
@@ -86,6 +89,7 @@ export default function PracticeLogScreen() {
         <View style={styles.summary}>
           <Summary label="This month" value={formatDuration(total)} />
           <Summary label="Days practiced" value={String(practicedDays)} />
+          <Summary label="Streak" value={dayCount(streaks.current)} />
           <Summary
             label="Today"
             value={formatDuration(practice.log[todayKey]?.seconds ?? 0)}

@@ -11,6 +11,14 @@
       "bundleIdentifier": "com.mlgmiles.windsmusicreader",
       "supportsTablet": true,
       "infoPlist": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "PDF Document",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": ["com.adobe.pdf"]
+          }
+        ],
+        "LSSupportsOpeningDocumentsInPlace": false,
         "NSMicrophoneUsageDescription": "The tuner listens to your instrument, and Record Yourself records your practice, through the microphone."
       },
       "buildNumber": "6"

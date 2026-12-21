@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { webStyles } from "@/components/web/account";
 import { dayColor, dayTextColor } from "@/lib/practice-colors";
 import { formatDuration } from "@/lib/practice-context";
+import { computeStreaks, dayCount } from "@/lib/streaks";
 import { dateKey } from "@/lib/storage";
 import { supabase } from "@/lib/supabase";
 
@@ -132,6 +133,7 @@ export function PracticeView({ userId }: { userId: string }) {
     if (seconds > 0) practiced++;
     if (seconds >= goalSeconds) goalDays++;
   }
+  const streaks = computeStreaks(days, today);
   const allTime = Object.values(days).reduce((sum, d) => sum + d.seconds, 0);
   const monthNotes = Array.from({ length: daysInMonth }, (_, i) => i + 1)
     .map((day) => ({ day, key: keyFor(day), note: days[keyFor(day)]?.note }))
@@ -179,6 +181,8 @@ export function PracticeView({ userId }: { userId: string }) {
       </View>
 
       <View style={styles.stats}>
+        <Stat label="Current Streak" value={dayCount(streaks.current)} />
+        <Stat label="Longest Streak" value={dayCount(streaks.longest)} />
         <Stat label="This Month" value={formatDuration(total)} />
         <Stat label="Days Practiced" value={String(practiced)} />
         <Stat label={`Days at Goal (${goalMinutes}m)`} value={String(goalDays)} />

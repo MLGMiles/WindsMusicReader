@@ -348,6 +348,10 @@ export type Settings = {
   pedalKeys: PedalKeys;
   /** Send a short report to the app's server when it hits an error (no scores or account details). */
   sendCrashReports: boolean;
+  /** Daily reminder to practice (this device only). */
+  practiceReminder: boolean;
+  /** Hour of the reminder, 0–23. */
+  practiceReminderHour: number;
 };
 
 export type CustomSound = { id: string; name: string; seconds: number };
@@ -359,6 +363,8 @@ export const DEVICE_SETTINGS: (keyof Settings)[] = [
   "customSounds",
   "windowOpacity",
   "sendCrashReports",
+  "practiceReminder",
+  "practiceReminderHour",
 ];
 
 export const BUILT_IN_SOUNDS: { id: string; label: string }[] = [
@@ -458,6 +464,8 @@ export const DEFAULT_SETTINGS: Settings = {
   settingsOrder: [...SETTINGS_SECTIONS],
   pedalKeys: "pages",
   sendCrashReports: true,
+  practiceReminder: false,
+  practiceReminderHour: 18,
 };
 
 export type LibraryData = {

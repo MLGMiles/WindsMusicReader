@@ -22,6 +22,7 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - Record yourself per score: listen back, share the recording or delete it
 - Tools: metronome, tuner, timer and drone, in their own windows
 - Practice colors: each day of the month gets its own color
+- Practice streaks (current and longest) in the app and on the website, plus an optional daily reminder notification (Settings → Practice Log)
 
 **Library**
 
@@ -29,6 +30,8 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - Setlists: ordered lists of your scores to play through, one after the other
 - Share a setlist with bandmates: a 30-day code they open from their own app; they get the pieces and your markings
 - Scan new scores from the camera, with straightening and margin cleanup
+- Open a PDF from Files, Mail or Safari with “Open in Winds Music Reader” (or the share sheet) to add it
+- “Find Free Scores…” in the Add menu opens IMSLP (public-domain music) in the app; download a PDF there and open it in the app
 - Backup everything to a .zip (scores, markings, setlists, practice log) and restore it on any device
 
 **Sync and computer access**

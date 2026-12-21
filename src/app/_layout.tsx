@@ -8,6 +8,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { useEffect } from "react";
 import { Appearance, Platform, Pressable, Text, useColorScheme, View } from "react-native";
 
+import { IncomingPdfHandler } from "@/components/incoming-pdf-handler";
 import { ComputerUploadNamer } from "@/components/computer-upload-namer";
 import { PdfCompressor } from "@/components/pdf-compressor";
 import { ViewerJobs } from "@/components/viewer-jobs";
@@ -15,6 +16,7 @@ import { ThumbnailGenerator } from "@/components/thumbnail-generator";
 import { TimerAlert } from "@/components/timer-alert";
 import { installErrorReporting, reportError, setErrorReporting } from "@/lib/error-report";
 import { LibraryProvider, useLibrary } from "@/lib/library-context";
+import { scheduleReminder } from "@/lib/practice-reminder";
 import { PracticeProvider } from "@/lib/practice-context";
 import { ANIMATION_DURATIONS } from "@/lib/storage";
 import { SyncProvider } from "@/lib/sync-context";
@@ -33,6 +35,7 @@ export default function RootLayout() {
             <ViewerJobs />
             <TimerAlert />
             <ComputerUploadNamer />
+            <IncomingPdfHandler />
           </ToolsProvider>
         </PracticeProvider>
       </SyncProvider>
@@ -65,6 +68,14 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 function AppStack() {
   const { settings } = useLibrary();
   const { theme, animations, animationSpeed, keepAwake, sendCrashReports } = settings;
+  const { practiceReminder, practiceReminderHour } = settings;
+
+  // The daily practice reminder (Settings → Practice Log).
+  useEffect(() => {
+    scheduleReminder(practiceReminder, practiceReminderHour).catch((error) =>
+      console.warn("Scheduling the practice reminder failed", error),
+    );
+  }, [practiceReminder, practiceReminderHour]);
 
   // Crash reports (Settings → About turns them off).
   useEffect(() => {

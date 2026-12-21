@@ -1,4 +1,5 @@
 import { Color, Link, router, Stack } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -298,6 +299,14 @@ export default function LibraryScreen() {
           </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction icon="doc.viewfinder" onPress={() => router.push("/scan")}>
             Scan Paper Music
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction
+            icon="magnifyingglass"
+            onPress={() =>
+              WebBrowser.openBrowserAsync("https://imslp.org/").catch(() => {})
+            }
+          >
+            Find Free Scores…
           </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction icon="person.2" onPress={openShared.open}>
             Open a Shared Setlist…
