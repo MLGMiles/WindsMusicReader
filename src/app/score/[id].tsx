@@ -178,6 +178,10 @@ export default function ReaderScreen() {
 
   const webView = useRef<WebViewHandle>(null);
   const viewerReady = useRef(false);
+  /** Bumped to build a new web view after iOS closes the old one. */
+  const [viewerKey, setViewerKey] = useState(0);
+  /** The page to reopen on after that, instead of the usual start page. */
+  const resumePage = useRef<number | null>(null);
   /** The page order and turns of this score (saved with the markings), or null for the PDF's own. */
   const pageOrder = useRef<PageOrder | null>(null);
   const pending = useRef<{ data: string; annotations: Annotations } | null>(
@@ -240,15 +244,21 @@ export default function ReaderScreen() {
     lastAnnotations.current = annotations;
     extrasRef.current = savedExtras;
     setExtras(savedExtras);
-    const hidden = layersOf(savedExtras).filter((l) => l.hidden).map((l) => l.id);
+    const hidden = layersOf(savedExtras)
+      .filter((l) => l.hidden)
+      .map((l) => l.id);
+    const resume = resumePage.current;
+    resumePage.current = null;
     const startPage =
-      start === "first"
-        ? 0
-        : start === "last"
-          ? Number.MAX_SAFE_INTEGER
-          : rememberPage
-            ? (score?.lastPage ?? 0)
-            : 0;
+      resume !== null
+        ? resume
+        : start === "first"
+          ? 0
+          : start === "last"
+            ? Number.MAX_SAFE_INTEGER
+            : rememberPage
+              ? (score?.lastPage ?? 0)
+              : 0;
     run(`window.viewer.setMarkup(${markupJson})`);
     run(`window.viewer.setShortcuts(${shortcutsJson})`);
     run(`window.viewer.setKeys(${JSON.stringify(pedalKeys)})`);
@@ -347,7 +357,10 @@ export default function ReaderScreen() {
     if (!unsaved.current) return Promise.resolve();
     const data = unsaved.current;
     unsaved.current = null;
-    return saveAnnotations(id, joinLayout(data, pageOrder.current, extrasRef.current))
+    return saveAnnotations(
+      id,
+      joinLayout(data, pageOrder.current, extrasRef.current),
+    )
       .then(() => library.markAnnotationsChanged(id))
       .catch((error) => console.warn("Saving annotations failed", error));
   };
@@ -369,7 +382,9 @@ export default function ReaderScreen() {
       setLayer(layerId);
       if (layers.find((l) => l.id === layerId)?.hidden)
         updateExtras({
-          layers: layers.map((l) => (l.id === layerId ? { ...l, hidden: false } : l)),
+          layers: layers.map((l) =>
+            l.id === layerId ? { ...l, hidden: false } : l,
+          ),
         });
     },
     onToggle: (layerId: string) => {
@@ -383,7 +398,9 @@ export default function ReaderScreen() {
         return;
       }
       updateExtras({
-        layers: layers.map((l) => (l.id === layerId ? { ...l, hidden: !l.hidden } : l)),
+        layers: layers.map((l) =>
+          l.id === layerId ? { ...l, hidden: !l.hidden } : l,
+        ),
       });
     },
     onAdd: () =>
@@ -411,18 +428,26 @@ export default function ReaderScreen() {
           text: "Delete Layer and Its Markings",
           style: "destructive",
           onPress: () =>
-            Alert.alert(`Delete “${target.name}”?`, "Its markings are deleted too.", [
-              { text: "Cancel", style: "cancel" },
-              {
-                text: "Delete",
-                style: "destructive",
-                onPress: () => {
-                  run(`window.viewer.removeLayer(${JSON.stringify(layerId)})`);
-                  updateExtras({ layers: layers.filter((l) => l.id !== layerId) });
-                  if (layer === layerId) setLayer("main");
+            Alert.alert(
+              `Delete “${target.name}”?`,
+              "Its markings are deleted too.",
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () => {
+                    run(
+                      `window.viewer.removeLayer(${JSON.stringify(layerId)})`,
+                    );
+                    updateExtras({
+                      layers: layers.filter((l) => l.id !== layerId),
+                    });
+                    if (layer === layerId) setLayer("main");
+                  },
                 },
-              },
-            ]),
+              ],
+            ),
         },
         { text: "Cancel", style: "cancel" },
       ]);
@@ -490,19 +515,36 @@ export default function ReaderScreen() {
   };
 
   /** Asks for a page number for a jump link (1 to the last page). */
-  const askLinkPage = (title: string, current: string, onPage: (index: number) => void, onDelete?: () => void) =>
+  const askLinkPage = (
+    title: string,
+    current: string,
+    onPage: (index: number) => void,
+    onDelete?: () => void,
+  ) =>
     Alert.prompt(
       title,
       `Which page should it jump to? (1–${numPages})`,
       [
-        ...(onDelete ? [{ text: "Delete Link", style: "destructive" as const, onPress: onDelete }] : []),
+        ...(onDelete
+          ? [
+              {
+                text: "Delete Link",
+                style: "destructive" as const,
+                onPress: onDelete,
+              },
+            ]
+          : []),
         { text: "Cancel", style: "cancel" as const },
         {
           text: "OK",
           onPress: (value?: string) => {
             const n = Math.round(Number(value));
             if (n >= 1 && n <= numPages) onPage(n - 1);
-            else Alert.alert("No such page", `Choose a page from 1 to ${numPages}.`);
+            else
+              Alert.alert(
+                "No such page",
+                `Choose a page from 1 to ${numPages}.`,
+              );
           },
         },
       ],
@@ -619,7 +661,10 @@ export default function ReaderScreen() {
           {
             text: "Add",
             onPress: (text?: string) =>
-              text?.trim() && run(`window.viewer.addText(${p}, ${x}, ${y}, ${JSON.stringify(text)})`),
+              text?.trim() &&
+              run(
+                `window.viewer.addText(${p}, ${x}, ${y}, ${JSON.stringify(text)})`,
+              ),
           },
         ]);
         break;
@@ -633,7 +678,8 @@ export default function ReaderScreen() {
             {
               text: "Delete",
               style: "destructive",
-              onPress: () => run(`window.viewer.updateItem(${p}, ${index}, null)`),
+              onPress: () =>
+                run(`window.viewer.updateItem(${p}, ${index}, null)`),
             },
             { text: "Cancel", style: "cancel" },
             {
@@ -663,7 +709,10 @@ export default function ReaderScreen() {
         askLinkPage(
           "Change Jump Link",
           String(message.item.to + 1),
-          (to) => run(`window.viewer.updateItem(${p}, ${index}, ${JSON.stringify({ to })})`),
+          (to) =>
+            run(
+              `window.viewer.updateItem(${p}, ${index}, ${JSON.stringify({ to })})`,
+            ),
           () => run(`window.viewer.updateItem(${p}, ${index}, null)`),
         );
         break;
@@ -671,7 +720,9 @@ export default function ReaderScreen() {
       case "hairpinSelected":
         // Show the touched hairpin's opening on the slider (and use it for the next one).
         if (markup.hairpinOpening !== message.opening)
-          library.updateSettings({ markup: { ...markup, hairpinOpening: message.opening } });
+          library.updateSettings({
+            markup: { ...markup, hairpinOpening: message.opening },
+          });
         break;
       case "pencilMarkup":
         // The Apple Pencil touched the page: the viewer is already drawing; show the tools.
@@ -709,6 +760,7 @@ export default function ReaderScreen() {
     <View style={styles.container}>
       <StatusBar hidden={!showChrome} style="light" animated />
       <WebView
+        key={viewerKey}
         ref={webView}
         source={VIEWER_SOURCE}
         originWhitelist={["*"]}
@@ -722,15 +774,19 @@ export default function ReaderScreen() {
         hideKeyboardAccessoryView
         webviewDebuggingEnabled={__DEV__}
         onContentProcessDidTerminate={() => {
-          // iOS may kill the web process under memory pressure; reload the score.
+          // iOS closed the web view's process (usually low memory). Calling reload() on a page built
+          // from an HTML string comes back blank on iOS, so build a new web view instead.
           viewerReady.current = false;
-          webView.current?.reload();
-          Promise.all([readScoreBase64(id), loadAnnotations(id)]).then(
-            ([data, annotations]) => {
+          requestedThumbs.current.clear();
+          resumePage.current = page;
+          setViewerKey((k) => k + 1);
+          // Save markings still waiting to be saved, then reopen with them.
+          flushAnnotations()
+            .then(() => Promise.all([readScoreBase64(id), loadAnnotations(id)]))
+            .then(([data, annotations]) => {
               pending.current = { data, annotations };
               openInViewer();
-            },
-          );
+            });
         }}
       />
       {showChrome ? (
@@ -871,5 +927,9 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: "rgba(28,28,30,0.55)",
   },
-  lockText: { color: "rgba(255,255,255,0.85)", fontSize: 13, fontWeight: "600" },
+  lockText: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 13,
+    fontWeight: "600",
+  },
 });

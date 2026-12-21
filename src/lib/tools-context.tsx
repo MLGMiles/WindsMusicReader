@@ -29,7 +29,10 @@ import {
 const WebView = RNWebView<object>;
 type WebViewHandle = InstanceType<typeof RNWebView<object>>;
 // An https base URL makes the page a secure context, which the microphone needs.
-const ENGINE_SOURCE = { html: AUDIO_ENGINE_HTML, baseUrl: "https://localhost/" };
+const ENGINE_SOURCE = {
+  html: AUDIO_ENGINE_HTML,
+  baseUrl: "https://localhost/",
+};
 
 export type ToolWindow = "metronome" | "tuner" | "drone" | "timer" | "recorder";
 
@@ -84,7 +87,11 @@ type ToolsValue = {
   importSound: (
     uri: string,
     name: string,
-  ) => Promise<{ sound: CustomSound; trimmed: boolean; originalSeconds: number }>;
+  ) => Promise<{
+    sound: CustomSound;
+    trimmed: boolean;
+    originalSeconds: number;
+  }>;
   removeSound: (id: string) => void;
 
   timer: TimerState;
@@ -150,6 +157,8 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
     metronomeVolume,
   } = library.settings;
   const engine = useRef<WebViewHandle>(null);
+  /** Bumped to build a new engine web view after iOS closes the old one. */
+  const [engineKey, setEngineKey] = useState(0);
   const engineReady = useRef(false);
   const queued = useRef<string[]>([]);
 
@@ -166,7 +175,12 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
     new Map<
       string,
       {
-        resolve: (r: { wav: string; seconds: number; originalSeconds: number; trimmed: boolean }) => void;
+        resolve: (r: {
+          wav: string;
+          seconds: number;
+          originalSeconds: number;
+          trimmed: boolean;
+        }) => void;
         reject: (e: Error) => void;
       }
     >(),
@@ -228,7 +242,9 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
     for (const sound of customSounds) {
       const data = await readSoundBase64(sound.id);
       if (data)
-        run(`window.engine.loadSound(${JSON.stringify(`custom:${sound.id}`)}, ${JSON.stringify(data)})`);
+        run(
+          `window.engine.loadSound(${JSON.stringify(`custom:${sound.id}`)}, ${JSON.stringify(data)})`,
+        );
     }
   });
   const customSoundIds = customSounds.map((s) => s.id).join(",");
@@ -245,7 +261,8 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
   // The drone follows note, octave, volume, key and tuning changes while it plays.
   const droneFreq = droneFrequency(droneNote, droneOctave, tunerKey, tunerA4);
   useEffect(() => {
-    if (dronePlaying) run(`window.engine.setDrone(${droneFreq}, ${droneVolume})`);
+    if (dronePlaying)
+      run(`window.engine.setDrone(${droneFreq}, ${droneVolume})`);
   }, [droneFreq, droneVolume, dronePlaying]);
 
   // The tuner listens only while its window is open.
@@ -395,7 +412,9 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
       deleteSound(id);
       library.updateSettings({
         customSounds: customSounds.filter((s) => s.id !== id),
-        ...(metronomeSound === `custom:${id}` ? { metronomeSound: "click" } : {}),
+        ...(metronomeSound === `custom:${id}`
+          ? { metronomeSound: "click" }
+          : {}),
       });
     },
     timer,
@@ -436,6 +455,7 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
       {Platform.OS === "web" ? null : (
         <View style={styles.hidden} pointerEvents="none">
           <WebView
+            key={engineKey}
             ref={engine}
             source={ENGINE_SOURCE}
             originWhitelist={["*"]}
@@ -447,7 +467,7 @@ export function ToolsProvider({ children }: { children: ReactNode }) {
               engineReady.current = false;
               setRunning(false);
               setDronePlaying(false);
-              engine.current?.reload();
+              setEngineKey((k) => k + 1);
             }}
           />
         </View>

@@ -259,6 +259,11 @@ function trimCache(keep) {
     if (keep.has(key) || !entry.canvas || onScreen(entry)) continue;
     cache.delete(key);
     releaseEntry(entry);
+    const pdfIndex = state.layout?.[entry.index]?.p ?? entry.index;
+    state.doc
+      ?.getPage(pdfIndex + 1)
+      .then((page) => freePage(page, pdfIndex))
+      .catch(() => {});
   }
 }
 
@@ -1912,6 +1917,18 @@ async function suggestTitle(doc) {
 // ---------------------------------------------------------------------------
 // API used by React Native (through injectJavaScript)
 
+/** Lets pdf.js drop a page's decoded pictures, unless the page is on screen or cached. */
+function freePage(page, pdfIndex) {
+  for (const entry of cache.values()) {
+    if ((state.layout?.[entry.index]?.p ?? entry.index) === pdfIndex) return;
+  }
+  try {
+    page.cleanup();
+  } catch {
+    // Still rendering somewhere: pdf.js frees it later.
+  }
+}
+
 // Page-bar pictures, drawn one at a time so they don't slow page turns.
 const thumbQueue = [];
 let thumbsBusy = false;
@@ -1941,6 +1958,9 @@ async function drainThumbQueue(width) {
         aspect: base.width / base.height,
       });
       canvas.width = canvas.height = 0;
+      // Scrolling the page bar through a whole score would otherwise keep every page's
+      // decoded pictures in memory (big for scans) until iOS closes the viewer.
+      freePage(page, source ? index : (state.layout?.[index]?.p ?? index));
     }
   } catch (error) {
     post("error", { message: `Page picture failed: ${error?.message ?? error}` });
@@ -2194,7 +2214,12 @@ window.viewer = {
    * drawn one at a time; each posts { type: "pageThumb", index, data }.
    */
   pageThumbs(indexes, width = 120) {
-    for (const i of indexes) if (!thumbQueue.includes(i)) thumbQueue.push(i);
+    // Newest first: the pages in view on the strip before ones scrolled past.
+    for (const i of [...indexes].reverse()) {
+      const at = thumbQueue.indexOf(i);
+      if (at >= 0) thumbQueue.splice(at, 1);
+      thumbQueue.unshift(i);
+    }
     drainThumbQueue(width);
   },
   /** Pictures of the PDF's own pages (zero-based), unturned, for the page editor ("sourceThumb"). */

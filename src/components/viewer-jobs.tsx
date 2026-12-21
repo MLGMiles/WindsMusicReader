@@ -1,6 +1,9 @@
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { WebView as RNWebView, type WebViewMessageEvent } from "react-native-webview";
+import {
+  WebView as RNWebView,
+  type WebViewMessageEvent,
+} from "react-native-webview";
 
 import { VIEWER_HTML } from "@/viewer/viewer-html.generated";
 
@@ -9,7 +12,10 @@ type WebViewHandle = InstanceType<typeof RNWebView<object>>;
 const SOURCE = { html: VIEWER_HTML };
 
 /** A message from the viewer: { type, id, ...details }. */
-export type ViewerJobMessage = { type: string; id?: string } & Record<string, unknown>;
+export type ViewerJobMessage = { type: string; id?: string } & Record<
+  string,
+  unknown
+>;
 
 type Job = {
   id: string;
@@ -56,7 +62,8 @@ export function runViewerJob<T>(
   ) => void,
   timeoutMs = 10 * 60 * 1000,
 ): Promise<T> {
-  if (Platform.OS === "web") return Promise.reject(new Error("Not available on the web."));
+  if (Platform.OS === "web")
+    return Promise.reject(new Error("Not available on the web."));
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const finish = () => {
@@ -107,6 +114,8 @@ export function ViewerJobs() {
 
 function Runner() {
   const webView = useRef<WebViewHandle>(null);
+  /** Bumped to build a new web view after iOS closes the old one. */
+  const [viewKey, setViewKey] = useState(0);
   const ready = useRef(false);
   const current = useRef<Job | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -126,11 +135,16 @@ function Runner() {
     const job = queue[0];
     if (!job) return;
     current.current = job;
-    timer.current = setTimeout(() => done(job, new Error("This took too long.")), job.timeoutMs);
+    timer.current = setTimeout(
+      () => done(job, new Error("This took too long.")),
+      job.timeoutMs,
+    );
     job
       .script()
       .then((js) => webView.current?.injectJavaScript(`${js}; true;`))
-      .catch((error) => done(job, error instanceof Error ? error : new Error(String(error))));
+      .catch((error) =>
+        done(job, error instanceof Error ? error : new Error(String(error))),
+      );
   };
 
   // New jobs arrive with a re-render.
@@ -157,6 +171,7 @@ function Runner() {
   return (
     <View style={styles.hidden} pointerEvents="none">
       <WebView
+        key={viewKey}
         ref={webView}
         source={SOURCE}
         originWhitelist={["*"]}
@@ -164,8 +179,9 @@ function Runner() {
         onContentProcessDidTerminate={() => {
           const job = current.current;
           ready.current = false;
-          if (job) done(job, new Error("Ran out of memory. Try a shorter score."));
-          webView.current?.reload();
+          if (job)
+            done(job, new Error("Ran out of memory. Try a shorter score."));
+          setViewKey((k) => k + 1);
         }}
       />
     </View>
@@ -173,5 +189,12 @@ function Runner() {
 }
 
 const styles = StyleSheet.create({
-  hidden: { position: "absolute", width: 1, height: 1, opacity: 0, left: -10, top: -10 },
+  hidden: {
+    position: "absolute",
+    width: 1,
+    height: 1,
+    opacity: 0,
+    left: -10,
+    top: -10,
+  },
 });
