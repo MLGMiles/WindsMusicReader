@@ -2,7 +2,7 @@
   "expo": {
     "name": "Winds Music Reader",
     "slug": "StickerSmash",
-    "version": "1.1.2",
+    "version": "1.2.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "stickersmash",
@@ -13,7 +13,7 @@
       "infoPlist": {
         "NSMicrophoneUsageDescription": "The tuner listens to your instrument, and Record Yourself records your practice, through the microphone."
       },
-      "buildNumber": "4"
+      "buildNumber": "5"
     },
     "android": {
       "adaptiveIcon": {
