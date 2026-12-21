@@ -10,6 +10,7 @@ import { Appearance, Platform, Pressable, Text, useColorScheme, View } from "rea
 
 import { accentHex } from "@/lib/accent";
 import { IncomingPdfHandler } from "@/components/incoming-pdf-handler";
+import { UpdatePrompt } from "@/components/update-prompt";
 import { ComputerUploadNamer } from "@/components/computer-upload-namer";
 import { PdfCompressor } from "@/components/pdf-compressor";
 import { ViewerJobs } from "@/components/viewer-jobs";
@@ -38,6 +39,7 @@ export default function RootLayout() {
             <TimerAlert />
             <ComputerUploadNamer />
             <IncomingPdfHandler />
+            <UpdatePrompt />
           </ToolsProvider>
         </PracticeProvider>
       </SyncProvider>

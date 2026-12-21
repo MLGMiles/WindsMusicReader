@@ -67,6 +67,14 @@ You don't need to set anything up. The released app is already connected to the 
 3. Open the app. It works right away, with everything stored on your device.
 4. Optional: to sync between devices and use the computer page, create an account in Settings → Sync and sign in with it on each device.
 
+### Updates without reinstalling
+
+From the next release on, the app updates itself. Each time it opens it checks for an update, downloads it in the background and asks to restart (or uses it the next time you open the app). You can also check by hand in Settings → About → Check for Updates. Your scores, markings and settings stay as they are.
+
+Bigger updates that change the app's native code still come as a new IPA on the releases page, and you install that one as before. The 7-day limit of a free Apple ID still applies: updates don't renew the app's signature.
+
+For the maintainer: commit and push the change, then run `npm run publish:update -- "What changed"` (needs `npx eas-cli login` once). The script refuses if anything native changed since the last release tag; make a new release then instead.
+
 ### Optional: sign the IPA with your own certificate
 
 Sideloading with a free Apple ID works, but the app expires after 7 days. Signing the IPA with your own certificate can last longer. You can buy a certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles):
@@ -100,7 +108,8 @@ Only needed if you want your own sync server instead of the author's: you fork t
 1. Create a free [Supabase](https://supabase.com) project and run [supabase/setup.sql](supabase/setup.sql) in its SQL editor (it creates the tables, the private `scores` storage bucket, the limits and account deletion). Follow [SYNC_SETUP.md](SYNC_SETUP.md) for the rest, including the password-reset email.
 2. Fork this repository. Under Settings → Secrets and variables → Actions add `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY` (the publishable key, never the secret one).
 3. Push a version tag (for example `v1.2.0`). The [workflow](.github/workflows/ios-unsigned.yml) builds your IPA and attaches it to a release in your fork; install it as above.
-4. Optional, for the computer page: `npm run deploy:web` publishes it to your own EAS Hosting account (edit the project link in [app.config.js](app.config.js) first).
+4. Optional, updates without reinstalling: create an EAS project (`npx eas-cli init`), then add the repository variables `STICKERSMASH_OTA` = `1`, `STICKERSMASH_EAS_PROJECT_ID` and `STICKERSMASH_EAS_OWNER` (your Expo account) before building. Set the same two `STICKERSMASH_EAS_*` values in your shell when you run `npm run publish:update`.
+5. Optional, for the computer page: `npm run deploy:web` publishes it to your own EAS Hosting account (edit the project link in [app.config.js](app.config.js) first).
 
 5. Optional but recommended: turn on a CAPTCHA against bots (hCaptcha or Cloudflare Turnstile, both free) before sign-in and sign-up; see "CAPTCHA against bots" in [SYNC_SETUP.md](SYNC_SETUP.md). Turn it on in Supabase only after your users have updated, because older versions of the app can't sign in once it's required.
 

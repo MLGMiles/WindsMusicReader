@@ -29,6 +29,12 @@ import {
 import { makeBackup, readBackup } from "@/lib/backup";
 import { getCaptchaToken } from "@/lib/captcha";
 import { ACCENTS, type AccentColor } from "@/lib/accent";
+import {
+  checkAndDownloadUpdate,
+  restartToUpdate,
+  runningUpdateLabel,
+  updatesEnabled,
+} from "@/lib/app-update";
 import { COPYRIGHT_NOTICE } from "@/lib/legal";
 import { usePractice } from "@/lib/practice-context";
 import { ensureReminderPermission, hourLabel } from "@/lib/practice-reminder";
@@ -126,6 +132,54 @@ function LibrarySection() {
   );
 }
 
+/** Over-the-air updates: shows which update is running and checks for a newer one. */
+function AppUpdateRows() {
+  const [checking, setChecking] = useState(false);
+  const check = async () => {
+    setChecking(true);
+    try {
+      const result = await checkAndDownloadUpdate();
+      if (result === "ready")
+        Alert.alert("Update Downloaded", "Restart now to use the new version?", [
+          { text: "Later", style: "cancel" },
+          {
+            text: "Restart Now",
+            onPress: () =>
+              restartToUpdate().catch((error) => Alert.alert("Couldn’t restart", String(error))),
+          },
+        ]);
+      else Alert.alert("You’re Up to Date", "This is the newest version for this install.");
+    } catch (error) {
+      Alert.alert(
+        "Couldn’t check for updates",
+        `Check your internet connection and try again.\n\n${String(error)}`,
+      );
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <>
+      <Row>
+        <Text>Update</Text>
+        <Spacer />
+        <Text textStyle={{ color: Color.ios.secondaryLabel }}>{runningUpdateLabel()}</Text>
+      </Row>
+      {updatesEnabled ? (
+        <Button
+          label={checking ? "Checking…" : "Check for Updates"}
+          onPress={checking ? undefined : check}
+        />
+      ) : null}
+      <Text textStyle={SECONDARY}>
+        {updatesEnabled
+          ? "The app looks for updates each time it opens and installs them without reinstalling. Some bigger updates still need a new download from the releases page."
+          : "This build can’t update itself. Install a newer release from the releases page to get automatic updates."}
+      </Text>
+    </>
+  );
+}
+
 function AboutSection() {
   const library = useLibrary();
   return (
@@ -160,6 +214,7 @@ function AboutSection() {
         When the app hits an error it sends a short report (the error, app version and device
         type). No scores, titles or account details are attached.
       </Text>
+      <AppUpdateRows />
       <Button label="Legal, Copyright & Privacy" onPress={() => router.push("/legal")} />
       <Text textStyle={SECONDARY}>
         Only add and share sheet music you have the right to use. Don’t use this app for pirated or

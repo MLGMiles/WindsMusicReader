@@ -39,6 +39,12 @@ jobs:
       EXPO_PUBLIC_CAPTCHA_PROVIDER: ${{ vars.EXPO_PUBLIC_CAPTCHA_PROVIDER }}
       EXPO_PUBLIC_CAPTCHA_HOST: ${{ vars.EXPO_PUBLIC_CAPTCHA_HOST }}
       EXPO_NO_TELEMETRY: "1"
+      # Over-the-air updates (npm run publish:update): on for the author's repository. A fork
+      # that wants them sets the repository variables STICKERSMASH_OTA=1 and its own
+      # STICKERSMASH_EAS_PROJECT_ID and STICKERSMASH_EAS_OWNER (see README → Updates).
+      STICKERSMASH_OTA: ${{ vars.STICKERSMASH_OTA || (github.repository == 'MLGMiles/WindsMusicReader' && '1' || '') }}
+      STICKERSMASH_EAS_PROJECT_ID: ${{ vars.STICKERSMASH_EAS_PROJECT_ID }}
+      STICKERSMASH_EAS_OWNER: ${{ vars.STICKERSMASH_EAS_OWNER }}
     steps:
       - name: Check out the code
         uses: actions/checkout@v4
@@ -68,6 +74,13 @@ jobs:
             echo "::warning::A Supabase secret has extra spaces, line breaks, quotes or its name in the value. The app cleans this up, but re-pasting the secret is tidier."
           fi
           exit $problems
+
+      - name: Check the update settings
+        # A fork with updates on but no project of its own would download the author's updates.
+        if: github.repository != 'MLGMiles/WindsMusicReader' && env.STICKERSMASH_OTA == '1' && env.STICKERSMASH_EAS_PROJECT_ID == ''
+        run: |
+          echo "::error::STICKERSMASH_OTA is on but STICKERSMASH_EAS_PROJECT_ID isn't set. Set it to your own EAS project ID, or remove STICKERSMASH_OTA."
+          exit 1
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
