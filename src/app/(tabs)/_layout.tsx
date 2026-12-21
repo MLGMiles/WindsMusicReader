@@ -1,8 +1,16 @@
+import { Redirect } from "expo-router";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { Platform } from "react-native";
 
 import { useLibrary } from "@/lib/library-context";
 
+/** In a browser the app's home is the website (sign in, scores, setlists, practice log). */
 export default function TabsLayout() {
+  if (Platform.OS === "web") return <Redirect href="/library" />;
+  return <NativeTabsLayout />;
+}
+
+function NativeTabsLayout() {
   const library = useLibrary();
   return (
     <NativeTabs>

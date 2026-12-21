@@ -53,3 +53,12 @@ test("junk words are recognised, catalogue numbers are not", () => {
   assert.equal(isJunkWord("BWV1007"), false);
   assert.equal(isJunkWord("Trumpet1"), false);
 });
+
+test("site names, domains and 'pdf' are removed only as whole words", () => {
+  assert.equal(cleanTitle("Clair de Lune pdf free"), "Clair de Lune");
+  assert.equal(cleanTitle("pdf Canon in D"), "Canon in D");
+  assert.equal(cleanTitle("Canon in D imslp imslp"), "Canon in D");
+  assert.equal(cleanTitle("Spdf Canon"), "Spdf Canon");
+  assert.equal(cleanTitle("A.com B"), "B");
+  assert.equal(cleanTitle("Suite 1812 and 20481 and 2024"), "Suite 1812 and and 2024");
+});

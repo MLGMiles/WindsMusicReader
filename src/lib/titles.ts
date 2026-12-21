@@ -11,9 +11,9 @@ export function nameFromFileName(fileName: string) {
 
 /** Names of sites that score downloads often carry in their titles or file names. */
 const SITE_WORDS =
-  /(?<![a-z])(?:imslp|pmlp\d*|petrucci\s+music\s+library|pdf\s*coffee|scribd|dokumen\s*pub|musescore|musicnotes|sheet\s*music\s*plus|sheetmusicplus|free\s*scores|8notes|vdoc\s*pub|idoc\s*pub|pdfroom|z\s*library)(?![a-z])/gi;
+  /(^|[^a-z])(?:imslp|pmlp\d*|petrucci\s+music\s+library|pdf\s*coffee|scribd|dokumen\s*pub|musescore|musicnotes|sheet\s*music\s*plus|sheetmusicplus|free\s*scores|8notes|vdoc\s*pub|idoc\s*pub|pdfroom|z\s*library)(?![a-z])/gi;
 const DOMAIN =
-  /(?<![\w.])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|info|pub|co|uk|de|fr|it|ru|edu|gov|biz|me|us|ca|au|nl|es|pl|jp|cz|app|site|online)(?![a-z0-9])(?:\/\S*)?/gi;
+  /(^|[^\w.])[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|info|pub|co|uk|de|fr|it|ru|edu|gov|biz|me|us|ca|au|nl|es|pl|jp|cz|app|site|online)(?![a-z0-9])(?:\/\S*)?/gi;
 const SEPARATOR = "[-–—|:_~/]";
 
 /** Catalogue numbers that mix letters and digits on purpose: BWV1007, K525, Op27, HWV56… */
@@ -113,10 +113,12 @@ export function cleanTitle(title: string) {
   return title
     .replace(/\.pdf$/i, "")
     .replace(/(?:https?:\/\/|www\.)\S+/gi, " ")
-    .replace(DOMAIN, " ")
-    .replace(SITE_WORDS, " ")
-    .replace(/(?<![a-z])pdf(?:[\s_-]*free)?(?![a-z])/gi, " ")
-    .replace(/(?<!\d)\d{4,}(?!\d)/g, (n) => (/^(1\d{3}|20\d{2})$/.test(n) ? n : " "))
+    // No lookbehind (older Safari can't parse it): the character before a match is captured
+    // and put back.
+    .replace(DOMAIN, (_match, before: string) => `${before} `)
+    .replace(SITE_WORDS, (_match, before: string) => `${before} `)
+    .replace(/(^|[^a-z])pdf(?:[\s_-]*free)?(?![a-z])/gi, (_match, before: string) => `${before} `)
+    .replace(/\d{4,}/g, (n) => (/^(1\d{3}|20\d{2})$/.test(n) ? n : " "))
     .replace(/[^\s_\-–—|:~/()[\],;]+/g, (word) => (isJunkWord(word) ? " " : word))
     .replace(/\(\s*\)|\[\s*\]/g, " ")
     .replace(new RegExp(`\\s*${SEPARATOR}(?:\\s*${SEPARATOR})+\\s*`, "g"), (m) =>
