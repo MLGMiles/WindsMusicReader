@@ -67,7 +67,17 @@ Steps:
 3. Open the IPA in your signing tool, choose your `.p12` (and enter its password) and your `.mobileprovision`, and sign it.
 4. Install the signed IPA on your device.
 
-**Don't have a developer membership?** Some third-party services sell signing certificates for sideloading, for example [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles). Buy one, then sign the IPA with it as above, or follow the service's own instructions. That link is a referral link, so the author may receive a reward if you buy through it. These services are not otherwise affiliated with this project and I don't guarantee them: read their terms first, expect to share your device's UDID, and know that a certificate can be revoked, which stops the app opening until you re-sign it. You buy and use them at your own risk. Your scores are stored on your device, so back them up (Settings → Backup) before relying on any signing method.
+**Don't have a developer membership?** You can buy a signing certificate from [NEOSTORE.CC](https://neostore.cc/purchase?ref=mlgmiles) (referral link) instead:
+
+1. On your iPhone or iPad, turn on **Developer Mode** (Settings → Privacy & Security → Developer Mode), then restart when asked.
+2. Get your device's **UDID** with the UDID tool on the NEOSTORE site; the certificate is made for your device.
+3. [Buy a certificate](https://neostore.cc/purchase?ref=mlgmiles) and choose a plan.
+4. Download your certificate files (the `.p12` and its password, and the provisioning profile).
+5. Download the Winds Music Reader IPA from the releases page.
+6. Sign the IPA with your certificate, using the signer on the NEOSTORE site or any other signing tool (the steps in the section above).
+7. Install the signed app on your device.
+
+The site's own [Paid Sideloading Guide](https://neosign.dev/tools/paid-sideloading) walks through each step with screenshots of its tools.
 
 The profile's app ID has to match the app's bundle identifier (`com.mlgmiles.windsmusicreader`), or your signing tool has to change the bundle identifier when it signs. Keep your `.p12` and its password private, and never commit them to a repository.
 
