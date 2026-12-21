@@ -203,8 +203,8 @@ grant execute on function public.delete_my_account() to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Limits, so one account can't fill the project. Edit the numbers to suit your plan.
--- 1) Total PDF storage per user: 2 GB (2147483648 bytes). Check that your plan's total file
---    storage covers your users; lower this if you expect many.
+-- 1) Total PDF storage per user: 100 MB (104857600 bytes). Check that your plan's total file
+--    storage covers your users.
 drop policy if exists "Upload own score files" on storage.objects;
 create policy "Upload own score files" on storage.objects
   for insert to authenticated
@@ -216,7 +216,7 @@ create policy "Upload own score files" on storage.objects
       from storage.objects o
       where o.bucket_id = 'scores'
         and (storage.foldername(o.name))[1] = (select auth.uid())::text
-    ) < 2147483648
+    ) < 104857600
   );
 
 -- 2) Sizes of text columns. "not valid" applies them to new and changed rows only.
