@@ -2,7 +2,8 @@
 
 The app syncs scores (PDFs), setlists, markings and your place in each score through
 [Supabase](https://supabase.com). The free plan is enough for a personal library
-(1 GB of file storage, PDFs up to 50 MB each).
+(1 GB of file storage, PDFs up to 50 MB each). The per-user limit in `setup.sql` is 2 GB, so
+with more than one user you'll want a paid plan with more storage.
 
 ## 1. Create a Supabase project
 
@@ -41,7 +42,7 @@ Running `supabase/setup.sql` (again, after updating the app) also adds:
 
 - `delete_my_account()`, which **Settings → Sync → Delete Account…** uses to remove an account and
   all its data;
-- a 1 GB limit of PDF storage per user and size limits on text columns (edit the numbers at the
+- a 2 GB limit of PDF storage per user and size limits on text columns (edit the numbers at the
   bottom of the file);
 - the `error_reports` table that receives crash reports (see "Crash reports" below).
 
