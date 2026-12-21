@@ -27,6 +27,7 @@ export function PracticeView({ userId }: { userId: string }) {
   const [days, setDays] = useState<Days | null>(null);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [goalMinutes, setGoalMinutes] = useState(30);
+  const [colorBlind, setColorBlind] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const today = new Date();
@@ -90,6 +91,10 @@ export function PracticeView({ userId }: { userId: string }) {
           ?.settings?.practiceGoalMinutes,
       );
       if (goal > 0) setGoalMinutes(goal);
+      setColorBlind(
+        !!(settings.data as { settings?: { colorBlindColors?: boolean } } | null)?.settings
+          ?.colorBlindColors,
+      );
       setError(null);
       setDays(next);
     });
@@ -203,7 +208,7 @@ export function PracticeView({ userId }: { userId: string }) {
               if (!day) return <View key={i} style={styles.cell} />;
               const key = keyFor(day);
               const seconds = days[key]?.seconds ?? 0;
-              const color = dayColor(seconds, goalSeconds);
+              const color = dayColor(seconds, goalSeconds, colorBlind);
               return (
                 <Pressable
                   key={i}
@@ -219,7 +224,7 @@ export function PracticeView({ userId }: { userId: string }) {
                   <Text
                     style={[
                       styles.dayNumber,
-                      color ? { color: dayTextColor(seconds, goalSeconds) } : null,
+                      color ? { color: dayTextColor(seconds, goalSeconds, colorBlind) } : null,
                     ]}
                   >
                     {day}
@@ -228,7 +233,7 @@ export function PracticeView({ userId }: { userId: string }) {
                     <Text
                       style={[
                         styles.dayTime,
-                        { color: dayTextColor(seconds, goalSeconds) },
+                        { color: dayTextColor(seconds, goalSeconds, colorBlind) },
                       ]}
                     >
                       {formatDuration(seconds)}
@@ -238,7 +243,7 @@ export function PracticeView({ userId }: { userId: string }) {
                     <Text
                       style={[
                         styles.noteDot,
-                        color ? { color: dayTextColor(seconds, goalSeconds) } : null,
+                        color ? { color: dayTextColor(seconds, goalSeconds, colorBlind) } : null,
                       ]}
                     >
                       ✎

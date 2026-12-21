@@ -350,6 +350,12 @@ export type Settings = {
   sendCrashReports: boolean;
   /** Daily reminder to practice (this device only). */
   practiceReminder: boolean;
+  /** Treat the device's Reduce Motion setting as Animations off. */
+  followReduceMotion: boolean;
+  /** Practice calendar in yellow-to-blue instead of red-to-green. */
+  colorBlindColors: boolean;
+  /** Have VoiceOver say the page number when the page changes. */
+  announcePages: boolean;
   /** Hour of the reminder, 0–23. */
   practiceReminderHour: number;
 };
@@ -392,6 +398,7 @@ export const SETTINGS_SECTIONS = [
   "timer",
   "recordings",
   "practice",
+  "accessibility",
   "windows",
   "computer",
   "backup",
@@ -414,6 +421,7 @@ export const SETTINGS_SECTION_NAMES: Record<SettingsSectionId, string> = {
   tuner: "Tuner",
   timer: "Timer",
   practice: "Practice Log",
+  accessibility: "Accessibility",
   windows: "Tool Windows",
   computer: "Add Scores from a Computer",
   about: "About",
@@ -465,6 +473,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pedalKeys: "pages",
   sendCrashReports: true,
   practiceReminder: false,
+  followReduceMotion: true,
+  colorBlindColors: false,
+  announcePages: true,
   practiceReminderHour: 18,
 };
 

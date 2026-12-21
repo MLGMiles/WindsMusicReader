@@ -3,6 +3,7 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   ActionSheetIOS,
   Alert,
   Platform,
@@ -13,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSystemReduceMotion } from "@/lib/use-reduce-motion";
 import {
   WebView as RNWebView,
   type WebViewMessageEvent,
@@ -109,7 +111,9 @@ export default function ReaderScreen() {
     pencilDetected,
     halfPageTurns,
     halfPageSwapSwipes,
-    animations,
+    animations: animationsSetting,
+    followReduceMotion,
+    announcePages,
     animationSpeed,
     frameRate,
     keepAwake,
@@ -158,6 +162,8 @@ export default function ReaderScreen() {
       : pageLayout === "auto"
         ? landscape && Math.min(width, height) >= 600
         : false;
+  const systemReduceMotion = useSystemReduceMotion();
+  const animations = animationsSetting && !(followReduceMotion && systemReduceMotion);
   const viewOptions = {
     mode: readerMode,
     fit: pageFit,
@@ -619,6 +625,8 @@ export default function ReaderScreen() {
       case "page":
         setPage(message.page);
         setHalf(!!message.half);
+        if (announcePages && numPages > 0)
+          AccessibilityInfo.announceForAccessibility(`Page ${message.page + 1} of ${numPages}`);
         if (score?.lastPage !== message.page)
           library.setLastPage(id, message.page);
         // Hide the controls once the musician starts turning pages.

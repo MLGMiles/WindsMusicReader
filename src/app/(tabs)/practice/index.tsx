@@ -21,7 +21,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** A month calendar of how long the app was open each day. Tap a day to see it and add a note. */
 export default function PracticeLogScreen() {
   const practice = usePractice();
-  const goalMinutes = useLibrary().settings.practiceGoalMinutes;
+  const { practiceGoalMinutes: goalMinutes, colorBlindColors } = useLibrary().settings;
   const goalSeconds = goalMinutes * 60;
   const { width } = useWindowDimensions();
   const today = new Date();
@@ -113,7 +113,7 @@ export default function PracticeLogScreen() {
             const key = keyFor(day);
             const entry = practice.log[key];
             const seconds = entry?.seconds ?? 0;
-            const color = dayColor(seconds, goalSeconds);
+            const color = dayColor(seconds, goalSeconds, colorBlindColors);
             const isToday = key === todayKey;
             return (
               <Pressable
@@ -150,7 +150,7 @@ export default function PracticeLogScreen() {
                     style={[
                       styles.dayNumber,
                       color
-                        ? { color: dayTextColor(seconds, goalSeconds) }
+                        ? { color: dayTextColor(seconds, goalSeconds, colorBlindColors) }
                         : null,
                     ]}
                   >
@@ -160,7 +160,7 @@ export default function PracticeLogScreen() {
                     <Text
                       style={[
                         styles.dayTime,
-                        { color: dayTextColor(seconds, goalSeconds) },
+                        { color: dayTextColor(seconds, goalSeconds, colorBlindColors) },
                       ]}
                       numberOfLines={1}
                     >
@@ -174,7 +174,7 @@ export default function PracticeLogScreen() {
           })}
         </View>
         <Text style={styles.footer}>
-          {`Time counts whenever the app is open on this device. Days turn red with any practice and shift to green as they near your daily goal of ${goalMinutes} minutes (change it in Settings → Practice Log); bright green means the goal was reached. Tap a day to see its time and add a note.`}
+          {`Time counts whenever the app is open on this device. Days ${colorBlindColors ? "start pale yellow with any practice and deepen to dark blue" : "turn red with any practice and shift to green"} as they near your daily goal of ${goalMinutes} minutes (change it in Settings → Practice Log); ${colorBlindColors ? "dark blue" : "bright green"} means the goal was reached. Tap a day to see its time and add a note.`}
         </Text>
       </View>
     </ScrollView>

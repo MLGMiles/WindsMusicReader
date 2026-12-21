@@ -333,6 +333,40 @@ function AppearanceSection() {
   );
 }
 
+function AccessibilitySection() {
+  const library = useLibrary();
+  const { followReduceMotion, colorBlindColors, announcePages } = library.settings;
+  return (
+    <FieldGroup.Section title="Accessibility">
+      <Switch
+        label="Follow Reduce Motion"
+        value={followReduceMotion}
+        onValueChange={(value) => library.updateSettings({ followReduceMotion: value })}
+      />
+      <Text textStyle={SECONDARY}>
+        Turns animations off while Reduce Motion is on in your device’s Accessibility settings.
+      </Text>
+      <Switch
+        label="Color-Blind Friendly Colors"
+        value={colorBlindColors}
+        onValueChange={(value) => library.updateSettings({ colorBlindColors: value })}
+      />
+      <Text textStyle={SECONDARY}>
+        The Practice Log calendar goes from pale yellow to deep blue instead of red to green.
+      </Text>
+      <Switch
+        label="VoiceOver Page Announcements"
+        value={announcePages}
+        onValueChange={(value) => library.updateSettings({ announcePages: value })}
+      />
+      <Text textStyle={SECONDARY}>
+        VoiceOver says “Page 3 of 12” whenever the page changes in the reader. Text size follows your
+        device’s Larger Text setting, and buttons have VoiceOver labels.
+      </Text>
+    </FieldGroup.Section>
+  );
+}
+
 function AnimationSection() {
   const library = useLibrary();
   const { animations, animationSpeed, frameRate } = library.settings;
@@ -1336,6 +1370,7 @@ const SECTIONS: Record<SettingsSectionId, () => React.ReactNode> = {
   tuner: TunerSection,
   timer: TimerSection,
   practice: PracticeLogSection,
+  accessibility: AccessibilitySection,
   windows: WindowsSection,
   computer: ComputerSection,
   about: AboutSection,

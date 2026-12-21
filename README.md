@@ -14,6 +14,7 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - Performance lock: hides the controls and blocks accidental page turns and drawings while you play (hold the 🔒 badge to unlock)
 - Page-turn pedal / keyboard setting: forward, reversed or off
 - Page bar: a strip of every page at the bottom of the reader; tap one to jump to it
+- Accessibility settings: follow the device's Reduce Motion, VoiceOver page announcements in the reader, color-blind friendly practice colors
 
 **Practice**
 
@@ -21,7 +22,7 @@ An iPhone and iPad app for reading, marking and practicing sheet music. Load you
 - Practice notes per day
 - Record yourself per score: listen back, share the recording or delete it
 - Tools: metronome, tuner, timer and drone, in their own windows
-- Practice colors: each day of the month gets its own color
+- Practice colors: each day of the month gets its own color (with a color-blind friendly yellow-to-blue option)
 - Practice streaks (current and longest) in the app and on the website, plus an optional daily reminder notification (Settings → Practice Log)
 
 **Library**

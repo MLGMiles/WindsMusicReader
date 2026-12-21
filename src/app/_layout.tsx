@@ -22,6 +22,7 @@ import { ANIMATION_DURATIONS } from "@/lib/storage";
 import { SyncProvider } from "@/lib/sync-context";
 import { ToolsProvider } from "@/lib/tools-context";
 import { useHydrated } from "@/lib/use-hydrated";
+import { useSystemReduceMotion } from "@/lib/use-reduce-motion";
 
 export default function RootLayout() {
   return (
@@ -67,7 +68,9 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 /** The screens, themed and animated according to the user's settings. */
 function AppStack() {
   const { settings } = useLibrary();
-  const { theme, animations, animationSpeed, keepAwake, sendCrashReports } = settings;
+  const { theme, animationSpeed, keepAwake, sendCrashReports } = settings;
+  const systemReduceMotion = useSystemReduceMotion();
+  const animations = settings.animations && !(settings.followReduceMotion && systemReduceMotion);
   const { practiceReminder, practiceReminderHour } = settings;
 
   // The daily practice reminder (Settings → Practice Log).
