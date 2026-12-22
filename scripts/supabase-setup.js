@@ -66,6 +66,9 @@ async function api(method, route, body) {
 // What the auth settings should be. Only keys listed here are changed.
 const auth = {
   disable_signup: signupsOpen !== "true",
+};
+// Supabase only allows template changes with your own SMTP sender (free plan).
+const RESET_EMAIL = {
   mailer_subjects_recovery: "Your Winds Music Reader code",
   mailer_templates_recovery_content:
     "<h2>Reset your password</h2>\n<p>Your Winds Music Reader code is: <strong>{{ .Token }}</strong></p>",
@@ -101,6 +104,8 @@ const show = (k, v) => (SECRET.test(k) ? "(hidden)" : JSON.stringify(v));
   console.log(`Supabase project: ${ref}${dryRun ? "  (dry run, nothing will change)" : ""}\n`);
 
   const current = await api("GET", "/config/auth");
+  const canEditEmails = Boolean(env.SMTP_HOST || current.smtp_host);
+  if (canEditEmails) Object.assign(auth, RESET_EMAIL);
   const changes = Object.entries(auth).filter(([k, v]) => current[k] !== v);
 
   console.log("1. Database: run supabase/setup.sql");
@@ -124,7 +129,10 @@ const show = (k, v) => (SECRET.test(k) ? "(hidden)" : JSON.stringify(v));
   if (!auth.security_captcha_enabled && !current.security_captcha_enabled) {
     console.log("CAPTCHA is off. To turn it on, see \"CAPTCHA\" in SYNC_SETUP.md.");
   }
-  if (!env.SMTP_HOST && !current.smtp_host) {
-    console.log("Emails use Supabase's built-in sender (a few an hour). Add SMTP_* to .env.local for real users.");
+  if (!canEditEmails) {
+    console.log(
+      "! Password reset email NOT set: Supabase needs your own SMTP sender for that. Until then\n" +
+        "  \"Forgot Password?\" in the app won't work. Add SMTP_* to .env.local (see the top of this script).",
+    );
   }
 })().catch((e) => fail(e.message));

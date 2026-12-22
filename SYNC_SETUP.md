@@ -47,8 +47,9 @@ example:
 <p>Your Winds Music Reader code is: <strong>{{ .Token }}</strong></p>
 ```
 
-The built-in email service only sends a few messages an hour; for real users add your own
-SMTP server under **Project Settings** → **Authentication** → **SMTP Settings**.
+On the free plan Supabase won't let you change email templates until you add your own SMTP
+server, so password reset needs one. The built-in email service also only sends a few messages an
+hour. Add your own SMTP server under **Project Settings** → **Authentication** → **SMTP Settings**.
 
 ## 3c. Limits and account deletion
 
