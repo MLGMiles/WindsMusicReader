@@ -56,7 +56,8 @@
     "lint": "expo lint",
     "deploy:web": "node ./scripts/deploy-web.js",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/",
-    "publish:update": "node ./scripts/publish-update.js"
+    "publish:update": "node ./scripts/publish-update.js",
+    "supabase:setup": "node ./scripts/supabase-setup.js"
   },
   "private": true
 }

@@ -10,6 +10,20 @@ so about 10 users fit in the free plan.
 1. Sign up at https://supabase.com and click **New project**. Any name and region will do.
 2. Wait for the project to finish starting (a minute or two).
 
+## Shortcut: let a script do steps 2–3c
+
+After step 1 and step 5 (the `.env.local` file), you can skip the dashboard clicking:
+
+1. On supabase.com open **Account** → **Access Tokens** → **Generate new token**.
+2. Add it to `.env.local` as `SUPABASE_ACCESS_TOKEN=sbp_...`. This token controls every project on your
+   account: never commit it, and revoke it on the same page when you no longer need it.
+3. Run `npm run supabase:setup -- --dry-run` to see what would change, then `npm run supabase:setup`.
+
+It runs `setup.sql`, opens or closes sign-ups to match `SIGNUPS_OPEN` in
+[`src/lib/signups.ts`](src/lib/signups.ts), and sets the Reset Password email. The comment at the top of
+[`scripts/supabase-setup.js`](scripts/supabase-setup.js) lists optional `.env.local` lines for skipping
+email confirmation, the CAPTCHA and SMTP. Run it again whenever `setup.sql` changes.
+
 ## 2. Create the tables and file storage
 
 1. In the project, open **SQL Editor** → **New query**.
